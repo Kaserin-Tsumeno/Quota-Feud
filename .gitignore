@@ -1,0 +1,22 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Local SQLite databases, portable data & secrets (NEVER commit)
+*.db
+*.db-wal
+*.db-shm
+data/
+portable.flag
+.env
+.env.*
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
