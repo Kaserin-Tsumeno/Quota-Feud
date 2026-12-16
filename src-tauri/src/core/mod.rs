@@ -3,5 +3,7 @@ pub mod converter;
 pub mod engine;
 pub mod exporter;
 pub mod favicon;
+pub mod formula;
 pub mod http_client;
+pub mod mcp;
 pub mod periodic;

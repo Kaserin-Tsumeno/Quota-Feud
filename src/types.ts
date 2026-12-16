@@ -208,6 +208,13 @@ export interface TestConnectionResult {
   message: string;
 }
 
+export interface FormulaPreviewResult {
+  ok: boolean;
+  cny: number | null;
+  usd_cny: number;
+  error: string | null;
+}
+
 export interface ManualAdjustInput {
   provider_id: string;
   new_raw_balance: number;

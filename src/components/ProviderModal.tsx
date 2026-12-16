@@ -5,6 +5,7 @@ import { getI18n, type Lang } from "../i18n";
 import type {
   AdapterSchema,
   DashboardBundle,
+  FormulaPreviewResult,
   ProviderInput,
   ProviderView,
   TestConnectionResult,
@@ -98,8 +99,23 @@ export const ProviderModal: React.FC<Props> = ({
 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestConnectionResult | null>(null);
+  const [sampleRaw, setSampleRaw] = useState("100");
+  const [formulaPreview, setFormulaPreview] = useState<FormulaPreviewResult | null>(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
+
+  const conversionFormula = String(
+    adapterConfig.conversion_formula ?? "raw * usd_cny * factor"
+  );
+
+  const handleFormulaPreview = async () => {
+    const res = await api.previewFormula(
+      conversionFormula,
+      Number(sampleRaw) || 0,
+      Number(conversionFactor) || 1.0
+    );
+    setFormulaPreview(res);
+  };
 
   const activeSchema = useMemo(
     () => schemas.find((s) => s.adapter_type === adapterType) || schemas[0],
@@ -560,6 +576,7 @@ export const ProviderModal: React.FC<Props> = ({
                 <option value="divide_by">{t.convDivide}</option>
                 <option value="multiply_fixed">{t.convFixed}</option>
                 <option value="usd_live_discount">{t.convLive}</option>
+                <option value="custom_formula">{t.convFormula}</option>
                 <option value="points_only">{t.convPointsOnly}</option>
               </select>
             </div>
@@ -569,9 +586,11 @@ export const ProviderModal: React.FC<Props> = ({
                   ? "除数 / Divisor (e.g. 1000)"
                   : conversionMode === "multiply_fixed"
                     ? "固定单价 / Rate (e.g. 2.0)"
-                    : conversionMode === "points_only"
-                      ? "不参与换算 / N/A"
-                      : "折扣系数 / Discount (e.g. 1.0)"}
+                    : conversionMode === "custom_formula"
+                      ? "公式变量 factor (可选)"
+                      : conversionMode === "points_only"
+                        ? "不参与换算 / N/A"
+                        : "折扣系数 / Discount (e.g. 1.0)"}
               </label>
               <input
                 type="number"
@@ -583,6 +602,55 @@ export const ProviderModal: React.FC<Props> = ({
               />
             </div>
           </div>
+
+          {conversionMode === "custom_formula" && (
+            <div className="rounded-xl bg-cyan-500/[0.05] border border-cyan-400/25 p-3.5 space-y-2.5">
+              <div>
+                <label className="block text-cyan-200 font-medium mb-1">
+                  {t.formulaExprLabel}
+                </label>
+                <input
+                  type="text"
+                  value={conversionFormula}
+                  onChange={(e) => {
+                    setCfg({ conversion_formula: e.target.value });
+                    setFormulaPreview(null);
+                  }}
+                  placeholder="raw <= 100 ? raw * 2 : 200 + (raw - 100) * 1.5"
+                  className="w-full rounded-lg bg-slate-950 border border-white/15 px-3 py-2 text-slate-100 font-mono focus:outline-none focus:border-cyan-400"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">{t.formulaHelp}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-slate-400">{t.formulaSampleLabel}:</span>
+                <input
+                  type="number"
+                  step="any"
+                  value={sampleRaw}
+                  onChange={(e) => setSampleRaw(e.target.value)}
+                  className="w-28 rounded-lg bg-slate-950 border border-white/10 px-2.5 py-1 text-slate-100 font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleFormulaPreview}
+                  className="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 text-xs font-medium transition"
+                >
+                  {t.formulaTestBtn}
+                </button>
+                {formulaPreview && (
+                  <span
+                    className={`text-xs font-mono ${
+                      formulaPreview.ok ? "text-emerald-300" : "text-rose-300"
+                    }`}
+                  >
+                    {formulaPreview.ok
+                      ? `= ¥${formulaPreview.cny?.toFixed(4)} (usd_cny=${formulaPreview.usd_cny.toFixed(3)})`
+                      : formulaPreview.error}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>

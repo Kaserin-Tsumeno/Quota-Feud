@@ -25,7 +25,8 @@
     - `oneapi.rs`: Generic One-API / New-API adapter (Plan A `/v1/dashboard/billing` + Plan B `/api/user/self` fallback).
     - `manual.rs`: Manual tracking / external script / CLI sync adapter.
   - `core/http_client.rs`: Per-provider proxy client (`direct` / `system` via WinINet registry / `custom`).
-  - `core/converter.rs`: Currency conversion (`native_cny`, `divide_by`, `multiply_fixed`, `usd_live_discount`, `points_only`) & live FX fetcher.
+  - `core/converter.rs` & `core/formula.rs`: Currency conversion (`native_cny`, `divide_by`, `multiply_fixed`, `usd_live_discount`, `custom_formula`, `points_only`), safe recursive-descent math expression evaluator (zero `eval`), and live FX fetcher.
+  - `core/mcp.rs`: Built-in local Stdio MCP server (JSON-RPC 2.0, `2024-11-05`) exposing 7 sanitized read/write tools.
   - `core/periodic.rs`: Dual billing algorithms (`balance` vs `periodic`: `monthly_day`, `calendar_month`, `daily`, `weekly`, `interval_days`).
   - `core/engine.rs`: Concurrent polling, diff-based ledger recording, periodic auto-reset/grant, low-balance alert cooldown.
   - `core/favicon.rs`: Generic favicon fetcher cached as base64 data URI in `app_settings`.
@@ -84,13 +85,19 @@ Every provider supports both algorithms via keys in `provider.adapter_config`:
 
 ---
 
-## 5. Headless CLI Sync & Verification Commands
+## 5. Headless CLI & Local Stdio MCP Protocol
 
 ```powershell
-# Push manual/script balance into SQLite + trigger ledger & alert evaluation
-.\ai-balance-monitor.exe sync --provider <provider_id> --balance 1200 --tag "sync" --note "update"
+# Launch local Stdio MCP Server (JSON-RPC 2.0)
+.\ai-balance-monitor.exe mcp
 
-# Masked single-provider test
+# Bidirectional CLI queries & writes
+.\ai-balance-monitor.exe query --summary
+.\ai-balance-monitor.exe query --providers
+.\ai-balance-monitor.exe query --ledger --days 7
+.\ai-balance-monitor.exe query --analytics --granularity day --days 30
+.\ai-balance-monitor.exe refresh
+.\ai-balance-monitor.exe sync --provider <provider_id> --balance 1200 --tag "sync" --note "update"
 .\ai-balance-monitor.exe test-provider <provider_id>
 
 # Backend unit tests

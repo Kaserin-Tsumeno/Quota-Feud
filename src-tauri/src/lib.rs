@@ -13,6 +13,7 @@ use crate::core::engine::{
 };
 use crate::core::exporter::{export_csv, export_xlsx};
 use crate::core::favicon::fetch_provider_favicon;
+use crate::core::formula::eval_provider_formula;
 use crate::models::{
     AdapterSchema, AnalyticsResult, AppSettings, DashboardBundle, LedgerEntry, LedgerQuery,
     ManualAdjustInput, ProviderInput, TestConnectionResult,
@@ -476,6 +477,45 @@ async fn get_provider_favicon(
     Ok(fetched)
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct FormulaPreviewResult {
+    pub ok: bool,
+    pub cny: Option<f64>,
+    pub usd_cny: f64,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+fn preview_formula(
+    state: State<'_, AppState>,
+    expression: String,
+    sample_raw: f64,
+    factor: Option<f64>,
+) -> FormulaPreviewResult {
+    let (usd_cny, _) = state.db.effective_usd_cny();
+    match eval_provider_formula(&expression, sample_raw, usd_cny, factor.unwrap_or(1.0)) {
+        Ok(val) => FormulaPreviewResult {
+            ok: true,
+            cny: Some((val * 10000.0).round() / 10000.0),
+            usd_cny,
+            error: None,
+        },
+        Err(e) => FormulaPreviewResult {
+            ok: false,
+            cny: None,
+            usd_cny,
+            error: Some(e.to_string()),
+        },
+    }
+}
+
+#[tauri::command]
+fn get_executable_path() -> String {
+    std::env::current_exe()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| "ai-balance-monitor.exe".to_string())
+}
+
 #[tauri::command]
 fn send_test_notification(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let is_en = state.db.get_setting("language", "zh") == "en";
@@ -643,6 +683,8 @@ pub fn run() {
             read_agent_guide,
             export_providers_template,
             get_provider_favicon,
+            preview_formula,
+            get_executable_path,
             send_test_notification,
         ])
         .run(tauri::generate_context!())

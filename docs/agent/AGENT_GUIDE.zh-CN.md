@@ -25,7 +25,8 @@
     - `oneapi.rs`：通用 One-API / New-API 协议适配器（方案 A `/v1/dashboard/billing` + 方案 B `/api/user/self` 回退）。
     - `manual.rs`：手动记账 / 外部脚本 / CLI 同步适配器。
   - `core/http_client.rs`：单站点独立代理客户端（`direct` / 读取 WinINet 注册表的 `system` / `custom`）。
-  - `core/converter.rs`：换算引擎（`native_cny`、`divide_by`、`multiply_fixed`、`usd_live_discount`、`points_only`）与实时汇率拉取。
+  - `core/converter.rs` & `core/formula.rs`：换算引擎（`native_cny`、`divide_by`、`multiply_fixed`、`usd_live_discount`、`custom_formula`、`points_only`）、安全递归下降数学公式求值器与实时汇率拉取。
+  - `core/mcp.rs`：内置本地 Stdio MCP Server（JSON-RPC 2.0，`2024-11-05`），暴露 7 个全脱敏双向读写工具。
   - `core/periodic.rs`：双计费算法（`balance` 余额法 vs `periodic` 周期更新法：每月指定日 / 自然月 / 自然日 / 每周 / 每 N 天）。
   - `core/engine.rs`：并发轮询、余额差额自动记账、周期自动重置/发放、低余额预警冷却。
   - `core/favicon.rs`：通用 Favicon 抓取与本地缓存。
@@ -84,13 +85,19 @@
 
 ---
 
-## 5. 无头 CLI 同步与常用验证命令
+## 5. 无头 CLI 双向读写与本地 Stdio MCP 协议
 
 ```powershell
-# 外部脚本推送余额并自动记账
-.\ai-balance-monitor.exe sync --provider <站点ID> --balance 1200 --tag "脚本同步" --note "月度更新"
+# 启动本地 Stdio MCP Server（JSON-RPC 2.0）
+.\ai-balance-monitor.exe mcp
 
-# 脱敏测试单个已配置站点
+# 双向 CLI 查询与同步
+.\ai-balance-monitor.exe query --summary
+.\ai-balance-monitor.exe query --providers
+.\ai-balance-monitor.exe query --ledger --days 7
+.\ai-balance-monitor.exe query --analytics --granularity day --days 30
+.\ai-balance-monitor.exe refresh
+.\ai-balance-monitor.exe sync --provider <站点ID> --balance 1200 --tag "脚本同步" --note "月度更新"
 .\ai-balance-monitor.exe test-provider <站点ID>
 
 # 后端单元测试

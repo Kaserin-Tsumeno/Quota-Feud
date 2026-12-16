@@ -23,8 +23,8 @@ Built with **Tauri v2 (Rust) + React + TypeScript + ECharts + SQLite**. Compiles
 - **Two Billing Algorithms**
   - **Balance Mode**: Carry-over balance tracking for pay-as-you-go APIs; every balance delta automatically records a spend or top-up ledger entry.
   - **Periodic Reset Mode**: Supports monthly fixed day, calendar month, daily, weekly, or custom N-day cycles with reset or accumulate rollover, countdown badges, and remaining quota progress bars.
-- **Flexible Currency Conversion & Per-Site Proxy Routing**
-  - Per-provider conversion rules: Native CNY (`1:1`), Points Division (`raw ÷ factor`), Fixed Rate (`raw × factor`), Live `USD → CNY` × Discount Factor, or Points-Only (excluded from CNY total).
+- **Flexible Currency Conversion, Dynamic Formula Engine & Per-Site Proxy Routing**
+  - Per-provider conversion rules: Native CNY (`1:1`), Points Division (`raw ÷ factor`), Fixed Rate (`raw × factor`), Live `USD → CNY` × Discount Factor, **Custom Math Formula** (e.g., `raw <= 100 ? raw * 2 : 200 + (raw - 100) * 1.5`, `round(max(0, raw) * usd_cny * 0.3, 2)` with live preview), or Points-Only (excluded from CNY total).
   - Per-provider network routing: Direct, Windows System Proxy, or Custom Proxy URL.
 - **Automated Ledger, Charts & Export**
   - Daily / weekly / monthly ECharts trend graphs and provider spend breakdown.
@@ -70,16 +70,39 @@ The compiled executable is generated at:
 
 ---
 
-## External CLI Sync
+## External Agent Integration (Local Stdio MCP & CLI)
 
-Push balance updates from external scripts or automation directly into SQLite:
+### Built-in Local MCP Server (Stdio)
+Connect **Quota Feud** directly to any MCP-compatible AI client (Antigravity, Claude Desktop, Cursor, etc.) without opening network ports or exposing API keys:
+
+```json
+{
+  "mcpServers": {
+    "quota-feud": {
+      "command": "C:\\path\\to\\ai-balance-monitor.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Available MCP tools: `get_balance_summary`, `list_providers`, `query_ledger`, `get_spend_analytics`, `refresh_balances`, `sync_provider_balance`, and `preview_formula`.
+
+### Bidirectional CLI Commands
 
 ```powershell
-# Record a new balance and automatically calculate delta + ledger entry
-.\ai-balance-monitor.exe sync --provider <provider_id> --balance 1200 --tag "Sync" --note "Monthly update"
+# Query summary, providers (sanitized), ledger, or spend analytics as JSON
+.\ai-balance-monitor.exe query --summary
+.\ai-balance-monitor.exe query --providers
+.\ai-balance-monitor.exe query --ledger --days 7 --limit 50
+.\ai-balance-monitor.exe query --analytics --granularity day --days 30
 
-# Specify entry type explicitly (auto | consume | topup | adjust)
-.\ai-balance-monitor.exe sync --provider <provider_id> --balance 2000 --type topup --tag "Top-up"
+# Refresh one or all enabled providers live
+.\ai-balance-monitor.exe refresh
+.\ai-balance-monitor.exe refresh --provider <provider_id>
+
+# Push a new balance update and automatically calculate delta + ledger entry
+.\ai-balance-monitor.exe sync --provider <provider_id> --balance 1200 --tag "Sync" --note "Monthly update"
 
 # Test a configured provider with masked output
 .\ai-balance-monitor.exe test-provider <provider_id>

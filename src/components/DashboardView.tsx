@@ -52,6 +52,7 @@ export const DashboardView: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<ProviderView | null>(null);
   const [manualProvider, setManualProvider] = useState<ProviderView | null>(null);
+  const [exePath, setExePath] = useState<string>("ai-balance-monitor.exe");
   const [toast, setToast] = useState<string>("");
 
   const showToast = (msg: string) => {
@@ -61,9 +62,14 @@ export const DashboardView: React.FC = () => {
 
   const loadAll = useCallback(async () => {
     try {
-      const [b, sc] = await Promise.all([api.getBundle(), api.getAdapterSchemas()]);
+      const [b, sc, ep] = await Promise.all([
+        api.getBundle(),
+        api.getAdapterSchemas(),
+        api.getExecutablePath().catch(() => "ai-balance-monitor.exe"),
+      ]);
       setBundle(b);
       setSchemas(sc);
+      setExePath(ep);
     } catch (e) {
       console.error(e);
     }
@@ -1052,6 +1058,65 @@ export const DashboardView: React.FC = () => {
                   >
                     {t.copyTemplate}
                   </button>
+                </div>
+              </div>
+
+              {/* MCP & CLI Agent Integration Card */}
+              <div className="lg:col-span-2 rounded-2xl bg-slate-900/75 border border-cyan-400/20 p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-cyan-200">{t.mcpTitle}</div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">{t.mcpDesc}</p>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      const snippet = JSON.stringify(
+                        {
+                          mcpServers: {
+                            "quota-feud": {
+                              command: exePath,
+                              args: ["mcp"],
+                            },
+                          },
+                        },
+                        null,
+                        2
+                      );
+                      await navigator.clipboard.writeText(snippet);
+                      showToast("MCP JSON ✓");
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/30 text-cyan-200 font-medium transition"
+                  >
+                    {t.copyMcpBtn}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  <pre className="rounded-xl bg-slate-950/90 border border-white/[0.07] p-3 text-[11px] font-mono text-slate-300 overflow-x-auto select-text">
+{JSON.stringify(
+  {
+    mcpServers: {
+      "quota-feud": {
+        command: exePath,
+        args: ["mcp"],
+      },
+    },
+  },
+  null,
+  2
+)}
+                  </pre>
+                  <div className="rounded-xl bg-slate-950/90 border border-white/[0.07] p-3 text-[11px] font-mono text-slate-400 space-y-1.5 select-text">
+                    <div className="text-slate-200 font-sans font-medium text-xs mb-1">
+                      {lang === "en" ? "CLI Quick Commands" : "常用 CLI 双向读写命令"}
+                    </div>
+                    <div>.\ai-balance-monitor.exe query --summary</div>
+                    <div>.\ai-balance-monitor.exe query --providers</div>
+                    <div>.\ai-balance-monitor.exe query --ledger --days 7</div>
+                    <div>.\ai-balance-monitor.exe query --analytics --granularity day --days 30</div>
+                    <div>.\ai-balance-monitor.exe refresh</div>
+                    <div>.\ai-balance-monitor.exe sync --provider &lt;id&gt; --balance 1200</div>
+                  </div>
                 </div>
               </div>
             </div>

@@ -4,6 +4,7 @@ import type {
   AnalyticsResult,
   AppSettings,
   DashboardBundle,
+  FormulaPreviewResult,
   LedgerEntry,
   LedgerQuery,
   ManualAdjustInput,
@@ -65,6 +66,9 @@ export const api = {
   exportProvidersTemplate: () => invoke<string>("export_providers_template"),
   getProviderFavicon: (providerId: string, forceRefresh = false) =>
     invoke<string | null>("get_provider_favicon", { providerId, forceRefresh }),
+  previewFormula: (expression: string, sampleRaw: number, factor = 1.0) =>
+    invoke<FormulaPreviewResult>("preview_formula", { expression, sampleRaw, factor }),
+  getExecutablePath: () => invoke<string>("get_executable_path"),
   sendTestNotification: () => invoke<void>("send_test_notification"),
 };
 

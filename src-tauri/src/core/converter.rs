@@ -1,3 +1,4 @@
+use crate::core::formula::eval_provider_formula;
 use crate::core::http_client::build_client;
 use crate::models::Provider;
 use anyhow::{anyhow, Result};
@@ -19,6 +20,21 @@ pub fn convert_to_cny(raw_balance: f64, provider: &Provider, usd_cny_rate: f64) 
         "usd_live_discount" => {
             let eff = usd_cny_rate * factor;
             (raw_balance * eff, eff)
+        }
+        "custom_formula" => {
+            let expr = provider
+                .adapter_config
+                .get("conversion_formula")
+                .and_then(|v| v.as_str())
+                .unwrap_or("raw");
+            let cny = eval_provider_formula(expr, raw_balance, usd_cny_rate, factor)
+                .unwrap_or(raw_balance);
+            let eff = if raw_balance.abs() > 1e-9 {
+                cny / raw_balance
+            } else {
+                usd_cny_rate
+            };
+            (cny, eff)
         }
         "points_only" => (0.0, 0.0),
         _ => (raw_balance, 1.0),

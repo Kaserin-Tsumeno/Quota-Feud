@@ -23,8 +23,8 @@
 - **双计费与更新算法**
   - **余额法**：适用于按量充值型 API，余额长期结转，每次轮询自动按差额记录消耗/充值流水。
   - **周期更新法**：适用于定期重置/发放额度的订阅或团队包，支持**每月指定日、自然月 1 日、自然日、每周指定日、每 N 天** 5 种周期，支持到期重置或叠加结转，并在面板展示倒计时标签与剩余额度进度条。
-- **灵活换算规则与单站点代理分流**
-  - 每个站点独立配置换算方式：原生 CNY (`1:1`)、积分除法 (`原始 ÷ 系数`)、固定单价 (`原始 × 系数`)、实时 USD/CNY 汇率 × 折扣系数、以及「仅记录点数（不折合人民币）」。
+- **灵活换算规则、免编译数学公式引擎与单站点代理分流**
+  - 每个站点独立配置换算方式：原生 CNY (`1:1`)、积分除法 (`原始 ÷ 系数`)、固定单价 (`原始 × 系数`)、实时 USD/CNY 汇率 × 折扣系数、**自定义数学公式**（支持阶梯计价、三元条件 `? :`、`min/max/round/clamp/if` 等并带实时试算预览）、以及「仅记录点数（不折合人民币）」。
   - 每个站点独立选择网络策略：**直连** / **跟随 Windows 系统代理** / **自定义代理地址**。
 - **自动账单、图表分析与导出**
   - 内置 ECharts 按天 / 按周 / 按月消耗与充值趋势图及按站点占比环形图；
@@ -69,16 +69,39 @@ npm run tauri build -- --no-bundle
 
 ---
 
-## 外部脚本 / CLI 同步命令
+## 外部 Agent 双向读写（本地 Stdio MCP 与 CLI）
 
-针对暂无公开余额接口的平台，可直接通过命令行写入余额并触发自动差额记账与预警：
+### 内置本地 MCP Server（Stdio）
+无需开放任何网络端口，也不会暴露任何 API Key，直接将以下配置加入 Antigravity / Claude Desktop / Cursor 的 MCP 配置中，即可让 AI 实时查询余额、分析消耗趋势或推送同步数据（软件「系统设置」页支持一键复制带真实路径的配置）：
+
+```json
+{
+  "mcpServers": {
+    "quota-feud": {
+      "command": "C:\\path\\to\\ai-balance-monitor.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+内置 MCP 工具：`get_balance_summary`、`list_providers`、`query_ledger`、`get_spend_analytics`、`refresh_balances`、`sync_provider_balance`、`preview_formula`。
+
+### 双向 CLI 命令
 
 ```powershell
+# 以 JSON 输出总资产摘要、脱敏站点列表、历史流水或消费统计
+.\ai-balance-monitor.exe query --summary
+.\ai-balance-monitor.exe query --providers
+.\ai-balance-monitor.exe query --ledger --days 7 --limit 50
+.\ai-balance-monitor.exe query --analytics --granularity day --days 30
+
+# 立即刷新全部或单个站点并输出 JSON 摘要
+.\ai-balance-monitor.exe refresh
+.\ai-balance-monitor.exe refresh --provider <站点ID>
+
 # 推送最新余额（自动计算差额并写入流水）
 .\ai-balance-monitor.exe sync --provider <站点ID> --balance 1200 --tag "脚本同步" --note "月度更新"
-
-# 手动指定流水类型（auto | consume | topup | adjust）
-.\ai-balance-monitor.exe sync --provider <站点ID> --balance 2000 --type topup --tag "充值"
 
 # 脱敏测试单个已配置站点
 .\ai-balance-monitor.exe test-provider <站点ID>
