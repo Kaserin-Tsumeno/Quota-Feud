@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e1e24"/>
+      <stop offset="100%" stop-color="#0e0e11"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.22)"/>
+      <stop offset="38%" stop-color="rgba(255,255,255,0.06)"/>
+      <stop offset="100%" stop-color="rgba(255,255,255,0.02)"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="none" stroke="url(#rim)" stroke-width="3.5"/>
+  <!-- 左半「客」上半：厚重粗黑宝盖 宀 + 折文 夂 -->
+  <g fill="#ededef">
+    <rect x="74" y="31" width="16" height="16" rx="2"/>
+    <rect x="38" y="48" width="87" height="14" rx="2"/>
+    <rect x="38" y="48" width="14" height="27" rx="2"/>
+    <rect x="111" y="48" width="14" height="27" rx="2"/>
+    <path d="M64 65 H81 L60 99 H43 Z"/>
+    <path d="M67 74 H111 V87 L62 126 H40 L90 87 H67 Z"/>
+    <path d="M59 85 H78 L126 123 H102 Z"/>
+  </g>
+  <!-- 左下「口 → 琥珀 Q」 -->
+  <path fill-rule="evenodd" fill="#f5a524"
+    d="M52 132 H111 A4 4 0 0 1 115 136 V184 A4 4 0 0 1 111 188 H52 A4 4 0 0 1 48 184 V136 A4 4 0 0 1 52 132 Z
+       M62 146 V174 H101 V146 Z"/>
+  <polygon points="88,162 103,162 123,192 108,192" fill="#f5a524"/>
+  <!-- 右半「页」上部：清晰粗黑琥珀 F -->
+  <g fill="#f5a524">
+    <rect x="136" y="38" width="84" height="15" rx="2"/>
+    <rect x="136" y="38" width="16" height="113" rx="2"/>
+    <rect x="136" y="76" width="76" height="14" rx="2"/>
+  </g>
+  <!-- 右半「页」补全：粗黑右竖 + 饱满居中竖撇 + 厚重右下点捺 -->
+  <g fill="#ededef">
+    <rect x="198" y="76" width="15" height="75" rx="2"/>
+    <path d="M167 99 H183 V129 C183 160 166 180 135 193 L127 179 C154 169 167 153 167 129 Z"/>
+    <polygon points="182,155 199,152 223,186 205,193"/>
+  </g>
+  <!-- 底部 4 格电量条 -->
+  <rect x="40"  y="207" width="40" height="12" rx="3" fill="#f5a524"/>
+  <rect x="86"  y="207" width="40" height="12" rx="3" fill="#f5a524"/>
+  <rect x="132" y="207" width="40" height="12" rx="3" fill="#f5a524"/>
+  <rect x="178" y="207" width="38" height="12" rx="3" fill="rgba(255,255,255,0.16)"/>
+</svg>

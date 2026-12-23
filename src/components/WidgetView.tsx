@@ -442,6 +442,41 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
     }
   };
 
+  const openNativeMenu = useCallback(
+    async (e?: React.MouseEvent) => {
+      if (!isTauri) return;
+      e?.preventDefault();
+      e?.stopPropagation();
+      menuOpenRef.current = true;
+      if (hideTimerRef.current) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+      try {
+        await api.showWidgetContextMenu(dockEdgeRef.current);
+      } catch (err) {
+        console.error("Failed to open native menu:", err);
+      } finally {
+        window.setTimeout(() => {
+          menuOpenRef.current = false;
+        }, 200);
+      }
+    },
+    []
+  );
+
+  // 监听原生浮窗右键菜单点击事件
+  const menuActionRef = useRef<(action: string) => void>(() => {});
+  useEffect(() => {
+    if (!isTauri) return;
+    const unlisten = listen<string>("widget-menu-action", (ev) => {
+      menuActionRef.current(ev.payload);
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
   const opacity = bundle?.settings.widget_opacity ?? 0.94;
   const bgStyle: React.CSSProperties = {
     backgroundColor: `rgba(18, 18, 21, ${opacity})`,
@@ -562,6 +597,83 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
     }
   };
 
+  menuActionRef.current = (action: string) => {
+    switch (action) {
+      case "w_mode_dock":
+        switchMode(false);
+        break;
+      case "w_mode_mini":
+        switchMode(true);
+        break;
+      case "w_toggle_unit":
+        toggleDisplayUnit();
+        break;
+      case "w_toggle_pin":
+        togglePin();
+        break;
+      case "w_toggle_autohide":
+        toggleAutoHide();
+        break;
+      case "w_snap_right":
+        snapToEdge("right");
+        break;
+      case "w_snap_left":
+        snapToEdge("left");
+        break;
+      case "w_snap_top":
+        snapToEdge("top");
+        break;
+      case "w_undock":
+        snapToEdge("none");
+        break;
+      case "w_refresh":
+        handleRefresh();
+        break;
+      case "w_dashboard":
+        api.openDashboard();
+        break;
+      case "w_hide":
+        hideWidget();
+        break;
+    }
+  };
+
+  /** 桌面原生环境用系统弹出菜单（可越出小浮窗边界完整显示）；浏览器预览保留 Radix 菜单 */
+  const wrapMenu = (content: React.ReactElement) =>
+    isTauri ? (
+      React.cloneElement(content, {
+        onContextMenu: (e: React.MouseEvent) => {
+          openNativeMenu(e);
+        },
+      })
+    ) : (
+      <ContextMenu entries={menuEntries} onOpenChange={onMenuOpenChange}>
+        {content}
+      </ContextMenu>
+    );
+
+  const renderMoreButton = () =>
+    isTauri ? (
+      <button
+        type="button"
+        onClick={(e) => openNativeMenu(e)}
+        title={t.widgetMenuMore}
+        className="w-6 h-6 rounded-md flex items-center justify-center text-fg-2 hover:text-fg hover:bg-white/[0.08] transition-colors"
+      >
+        <MoreHorizontal className="w-3.5 h-3.5" />
+      </button>
+    ) : (
+      <DropdownMenu entries={menuEntries} onOpenChange={onMenuOpenChange}>
+        <button
+          type="button"
+          title={t.widgetMenuMore}
+          className="w-6 h-6 rounded-md flex items-center justify-center text-fg-2 hover:text-fg hover:bg-white/[0.08] transition-colors"
+        >
+          <MoreHorizontal className="w-3.5 h-3.5" />
+        </button>
+      </DropdownMenu>
+    );
+
   /* =========================================================================
    * 1. 迷你模式 (216 × 92)：大徽章 + 5格电量条 + 大数字 + 底部圆点指示
    * ========================================================================= */
@@ -587,8 +699,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
 
     const displayName = selectedProvider ? selectedProvider.name : t.allAssets;
 
-    return (
-      <ContextMenu entries={menuEntries} onOpenChange={onMenuOpenChange}>
+    return wrapMenu(
         <div
           style={bgStyle}
           title={selectedProvider ? buildTooltip(selectedProvider, t) : `${t.allAssets} ¥${formatMoney(summary.total_cny)}`}
@@ -620,7 +731,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
                 <FuelCells gauge={gauge} width={42} height={4} gap={2} />
               </>
             ) : (
-              <BrandMark size={40} lang={lang} />
+              <BrandMark size={44} lang={lang} />
             )}
           </div>
 
@@ -654,7 +765,6 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
             </div>
           </div>
         </div>
-      </ContextMenu>
     );
   }
 
@@ -662,8 +772,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
    * 2. 停靠栏模式 · 横排（贴屏幕顶部边缘时自动横排）
    * ========================================================================= */
   if (activeDockEdge === "top") {
-    return (
-      <ContextMenu entries={menuEntries} onOpenChange={onMenuOpenChange}>
+    return wrapMenu(
         <div
           style={bgStyle}
           onMouseDown={handleDragStart}
@@ -726,26 +835,16 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
             >
               <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin text-amber")} />
             </button>
-            <DropdownMenu entries={menuEntries} onOpenChange={onMenuOpenChange}>
-              <button
-                type="button"
-                title={t.widgetMenuMore}
-                className="w-6 h-6 rounded-md flex items-center justify-center text-fg-2 hover:text-fg hover:bg-white/[0.08]"
-              >
-                <MoreHorizontal className="w-3.5 h-3.5" />
-              </button>
-            </DropdownMenu>
+            {renderMoreButton()}
           </div>
         </div>
-      </ContextMenu>
     );
   }
 
   /* =========================================================================
    * 3. 停靠栏模式 · 竖排（默认与贴左/右边缘）
    * ========================================================================= */
-  return (
-    <ContextMenu entries={menuEntries} onOpenChange={onMenuOpenChange}>
+  return wrapMenu(
       <div
         style={bgStyle}
         onMouseDown={(e) => {
@@ -872,15 +971,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
             >
               <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin text-amber")} />
             </button>
-            <DropdownMenu entries={menuEntries} onOpenChange={onMenuOpenChange}>
-              <button
-                type="button"
-                title={t.widgetMenuMore}
-                className="w-6 h-6 rounded-md flex items-center justify-center text-fg-2 hover:text-fg hover:bg-white/[0.08] transition-colors"
-              >
-                <MoreHorizontal className="w-3.5 h-3.5" />
-              </button>
-            </DropdownMenu>
+            {renderMoreButton()}
           </div>
         </div>
 
@@ -896,6 +987,5 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
           />
         )}
       </div>
-    </ContextMenu>
   );
 };

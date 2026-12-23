@@ -61,6 +61,8 @@ export const api = {
   toggleWidgetVisibility: () => invoke<boolean>("toggle_widget_visibility"),
   setWidgetPeekState: (hidden: boolean) =>
     invoke<void>("set_widget_peek_state", { hidden }),
+  showWidgetContextMenu: (dockEdge: string | null) =>
+    invoke<void>("show_widget_context_menu", { dockEdge }),
   readAgentGuide: (lang?: string) =>
     invoke<string>("read_agent_guide", { lang: lang ?? "zh" }),
   exportProvidersTemplate: () => invoke<string>("export_providers_template"),

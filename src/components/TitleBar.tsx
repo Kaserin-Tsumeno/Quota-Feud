@@ -72,7 +72,7 @@ export const TitleBar: React.FC<Props> = ({
     >
       {/* 左侧品牌区（与侧边栏同宽） */}
       <div className="w-[208px] h-full px-3.5 border-r border-line flex items-center gap-2.5 shrink-0">
-        <BrandMark size={20} lang={lang} />
+        <BrandMark size={24} lang={lang} />
         <div className="text-sm font-semibold text-fg truncate">
           {t.brand}
           {lang === "zh" && <span className="ml-1.5 text-2xs font-normal text-fg-3">Quota Feud</span>}

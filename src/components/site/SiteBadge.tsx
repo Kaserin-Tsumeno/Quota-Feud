@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { api } from "../../api";
 import { cn } from "../../ui/cn";
 
@@ -141,28 +141,74 @@ export const SiteBadge: React.FC<Props> = ({ providerId, name, size = 32, dim, a
   );
 };
 
-/** 软件自身标识：琥珀「额」字徽章 + 电量格 */
-export const BrandMark: React.FC<{ size?: number; lang?: "zh" | "en" }> = ({ size = 20, lang = "zh" }) => (
-  <div className="flex flex-col items-center shrink-0" style={{ gap: Math.max(1.5, size * 0.1) }}>
-    <div
-      className="flex items-center justify-center bg-amber text-amber-ink font-bold leading-none"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: Math.round(size * 0.26),
-        fontSize: size * (lang === "zh" ? 0.6 : 0.42),
-      }}
+/** 软件自身标识：1B 概念 × 1C 粗黑体纯矢量（与桌面应用图标同源） */
+export const BrandMark: React.FC<{ size?: number; lang?: "zh" | "en" }> = ({
+  size = 24,
+  lang = "zh",
+}) => {
+  const uid = useId().replace(/:/g, "");
+  const bgId = `qf-bg-${uid}`;
+  const rimId = `qf-rim-${uid}`;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 256 256"
+      role="img"
+      aria-label={lang === "zh" ? "额坞充图" : "Quota Feud"}
+      className="shrink-0 select-none"
     >
-      {lang === "zh" ? "额" : "QF"}
-    </div>
-    <div className="flex" style={{ width: size, gap: 1 }}>
-      {[1, 1, 1, 0].map((on, i) => (
-        <i
-          key={i}
-          className={cn("flex-1 rounded-[1px]", on ? "bg-amber" : "bg-white/15")}
-          style={{ height: Math.max(2, size * 0.1) }}
-        />
-      ))}
-    </div>
-  </div>
-);
+      <defs>
+        <linearGradient id={bgId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#1e1e24" />
+          <stop offset="100%" stopColor="#0e0e11" />
+        </linearGradient>
+        <linearGradient id={rimId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="rgba(255,255,255,0.24)" />
+          <stop offset="40%" stopColor="rgba(255,255,255,0.08)" />
+          <stop offset="100%" stopColor="rgba(255,255,255,0.03)" />
+        </linearGradient>
+      </defs>
+      <rect x="8" y="8" width="240" height="240" rx="56" fill={`url(#${bgId})`} />
+      <rect
+        x="10"
+        y="10"
+        width="236"
+        height="236"
+        rx="54"
+        fill="none"
+        stroke={`url(#${rimId})`}
+        strokeWidth="4"
+      />
+      <g fill="#ededef">
+        <rect x="74" y="31" width="16" height="16" rx="2" />
+        <rect x="38" y="48" width="87" height="14" rx="2" />
+        <rect x="38" y="48" width="14" height="27" rx="2" />
+        <rect x="111" y="48" width="14" height="27" rx="2" />
+        <path d="M64 65 H81 L60 99 H43 Z" />
+        <path d="M67 74 H111 V87 L62 126 H40 L90 87 H67 Z" />
+        <path d="M59 85 H78 L126 123 H102 Z" />
+      </g>
+      <path
+        fillRule="evenodd"
+        fill="#f5a524"
+        d="M52 132 H111 A4 4 0 0 1 115 136 V184 A4 4 0 0 1 111 188 H52 A4 4 0 0 1 48 184 V136 A4 4 0 0 1 52 132 Z M62 146 V174 H101 V146 Z"
+      />
+      <polygon points="88,162 103,162 123,192 108,192" fill="#f5a524" />
+      <g fill="#f5a524">
+        <rect x="136" y="38" width="84" height="15" rx="2" />
+        <rect x="136" y="38" width="16" height="113" rx="2" />
+        <rect x="136" y="76" width="76" height="14" rx="2" />
+      </g>
+      <g fill="#ededef">
+        <rect x="198" y="76" width="15" height="75" rx="2" />
+        <path d="M167 99 H183 V129 C183 160 166 180 135 193 L127 179 C154 169 167 153 167 129 Z" />
+        <polygon points="182,155 199,152 223,186 205,193" />
+      </g>
+      <rect x="40" y="207" width="40" height="12" rx="3" fill="#f5a524" />
+      <rect x="86" y="207" width="40" height="12" rx="3" fill="#f5a524" />
+      <rect x="132" y="207" width="40" height="12" rx="3" fill="#f5a524" />
+      <rect x="178" y="207" width="38" height="12" rx="3" fill="rgba(255,255,255,0.16)" />
+    </svg>
+  );
+};

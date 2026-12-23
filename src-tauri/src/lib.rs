@@ -23,7 +23,7 @@ use crate::storage::db::Database;
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
@@ -387,6 +387,152 @@ fn open_dashboard(app: AppHandle, tab: Option<String>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn show_widget_context_menu(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    dock_edge: Option<String>,
+) -> Result<(), String> {
+    let win = app
+        .get_webview_window("widget")
+        .ok_or_else(|| "widget window not found".to_string())?;
+    let s = state.db.get_app_settings();
+    let en = s.language == "en";
+    let show_raw = s.widget_display_unit == "raw";
+
+    let mode_dock = CheckMenuItem::with_id(
+        &app,
+        "w_mode_dock",
+        if en { "Dock Mode" } else { "停靠栏模式" },
+        true,
+        !s.widget_compact,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let mode_mini = CheckMenuItem::with_id(
+        &app,
+        "w_mode_mini",
+        if en { "Mini Mode" } else { "迷你模式" },
+        true,
+        s.widget_compact,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let sep1 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+
+    let unit_label = if en {
+        if show_raw {
+            "Display Unit: Raw (Switch to CNY)"
+        } else {
+            "Display Unit: CNY ¥ (Switch to Raw)"
+        }
+    } else if show_raw {
+        "显示单位：原始点数（点击切人民币）"
+    } else {
+        "显示单位：人民币 ¥（点击切点数）"
+    };
+    let toggle_unit = MenuItem::with_id(&app, "w_toggle_unit", unit_label, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let toggle_pin = CheckMenuItem::with_id(
+        &app,
+        "w_toggle_pin",
+        if en { "Always on Top" } else { "窗口置顶" },
+        true,
+        s.always_on_top,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let toggle_autohide = CheckMenuItem::with_id(
+        &app,
+        "w_toggle_autohide",
+        if en { "Auto-hide at Edge" } else { "贴边自动收起" },
+        true,
+        s.edge_auto_hide,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let sep2 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+
+    let snap_right = MenuItem::with_id(
+        &app,
+        "w_snap_right",
+        if en { "Dock to Right Edge" } else { "停靠右侧边缘" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let snap_left = MenuItem::with_id(
+        &app,
+        "w_snap_left",
+        if en { "Dock to Left Edge" } else { "停靠左侧边缘" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let snap_top = MenuItem::with_id(
+        &app,
+        "w_snap_top",
+        if en { "Dock to Top Edge" } else { "停靠顶部边缘" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let undock = MenuItem::with_id(
+        &app,
+        "w_undock",
+        if en { "Undock" } else { "取消贴边" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let sep3 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+
+    let refresh = MenuItem::with_id(
+        &app,
+        "w_refresh",
+        if en { "Refresh Now" } else { "立即刷新" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let open_dash = MenuItem::with_id(
+        &app,
+        "w_dashboard",
+        if en { "Open Dashboard" } else { "打开完整面板" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let hide = MenuItem::with_id(
+        &app,
+        "w_hide",
+        if en { "Hide Widget" } else { "隐藏浮窗" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![
+        &mode_dock,
+        &mode_mini,
+        &sep1,
+        &toggle_unit,
+        &toggle_pin,
+        &toggle_autohide,
+        &sep2,
+        &snap_right,
+        &snap_left,
+        &snap_top,
+    ];
+    if dock_edge.as_deref().map(|s| !s.is_empty()).unwrap_or(false) {
+        items.push(&undock);
+    }
+    items.extend_from_slice(&[&sep3, &refresh, &open_dash, &hide]);
+
+    let menu = Menu::with_items(&app, &items).map_err(|e| e.to_string())?;
+    win.popup_menu(&menu).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn set_widget_peek_state(state: State<'_, AppState>, hidden: bool) {
     state.widget_peek_hidden.store(hidden, Ordering::Relaxed);
 }
@@ -662,6 +808,12 @@ pub fn run() {
             db: db.clone(),
             widget_peek_hidden: AtomicBool::new(false),
         })
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref();
+            if id.starts_with("w_") {
+                let _ = app.emit("widget-menu-action", id.to_string());
+            }
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
 
@@ -743,6 +895,7 @@ pub fn run() {
             open_dashboard,
             toggle_widget_visibility,
             set_widget_peek_state,
+            show_widget_context_menu,
             read_agent_guide,
             export_providers_template,
             get_provider_favicon,
