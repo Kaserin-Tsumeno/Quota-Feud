@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./tauriEnv";
 import type {
   AdapterSchema,
   AnalyticsResult,
@@ -66,6 +66,10 @@ export const api = {
   exportProvidersTemplate: () => invoke<string>("export_providers_template"),
   getProviderFavicon: (providerId: string, forceRefresh = false) =>
     invoke<string | null>("get_provider_favicon", { providerId, forceRefresh }),
+  setProviderCustomIcon: (providerId: string, dataUri: string | null) =>
+    invoke<void>("set_provider_custom_icon", { providerId, dataUri }),
+  setProviderIconFromUrl: (providerId: string, url: string) =>
+    invoke<string>("set_provider_icon_from_url", { providerId, url }),
   previewFormula: (expression: string, sampleRaw: number, factor = 1.0) =>
     invoke<FormulaPreviewResult>("preview_formula", { expression, sampleRaw, factor }),
   getExecutablePath: () => invoke<string>("get_executable_path"),
@@ -97,14 +101,40 @@ export function formatRaw(
   return `${val.toFixed(2)} ${unit}`;
 }
 
-export function formatShortTime(iso: string | null | undefined): string {
-  if (!iso) return "尚未同步";
+export function formatShortTime(iso: string | null | undefined, empty = "—"): string {
+  if (!iso) return empty;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(11, 16);
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
-  const ss = String(d.getSeconds()).padStart(2, "0");
-  return `${hh}:${mm}:${ss}`;
+  return `${hh}:${mm}`;
+}
+
+/** 金额数字部分（不带 ¥），用于把货币符号单独缩小显示 */
+export function formatMoney(val: number | null | undefined, digits = 2): string {
+  if (val === null || val === undefined || Number.isNaN(val)) return "—";
+  return val.toLocaleString("zh-CN", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+/** 紧凑的原始余额显示：大数字用 万 / k 缩写 */
+export function formatRawCompact(
+  val: number | null | undefined,
+  unit: string,
+  lang: "zh" | "en" = "zh"
+): string {
+  if (val === null || val === undefined || Number.isNaN(val)) return "—";
+  const abs = Math.abs(val);
+  if ((unit === "pts" || unit === "credits" || !/^(USD|\$|CNY|¥)$/.test(unit)) && abs >= 100_000) {
+    const s =
+      lang === "zh"
+        ? `${(val / 10_000).toLocaleString("zh-CN", { maximumFractionDigits: 1 })}万`
+        : `${(val / 1_000).toLocaleString("en-US", { maximumFractionDigits: 1 })}k`;
+    return `${s} ${unit}`;
+  }
+  return formatRaw(val, unit);
 }
 
 export function formatDateTime(iso: string): string {

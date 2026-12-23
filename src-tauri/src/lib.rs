@@ -12,7 +12,8 @@ use crate::core::engine::{
     test_provider_input, AlertNotification,
 };
 use crate::core::exporter::{export_csv, export_xlsx};
-use crate::core::favicon::fetch_provider_favicon;
+use crate::core::favicon::{fetch_provider_favicon, try_fetch_image, validate_custom_icon};
+use crate::core::http_client::build_client;
 use crate::core::formula::eval_provider_formula;
 use crate::models::{
     AdapterSchema, AnalyticsResult, AppSettings, DashboardBundle, LedgerEntry, LedgerQuery,
@@ -449,7 +450,14 @@ async fn get_provider_favicon(
     provider_id: String,
     force_refresh: Option<bool>,
 ) -> Result<Option<String>, String> {
-    let cache_key = format!("favicon_v1:{provider_id}");
+    // 用户手动指定的图标优先，永不被自动抓取覆盖
+    let custom = state.db.get_setting(&custom_icon_key(&provider_id), "");
+    if custom.starts_with("data:image/") {
+        return Ok(Some(custom));
+    }
+
+    // v2：抓取顺序已改进，旧的 v1 缓存（可能抓错）自动失效
+    let cache_key = format!("favicon_v2:{provider_id}");
     if !force_refresh.unwrap_or(false) {
         let cached = state.db.get_setting(&cache_key, "");
         if cached == "__NONE__" {
@@ -475,6 +483,61 @@ async fn get_provider_favicon(
         }
     }
     Ok(fetched)
+}
+
+fn custom_icon_key(provider_id: &str) -> String {
+    format!("favicon_custom:{provider_id}")
+}
+
+/// 设置或清除站点的自定义图标。`data_uri` 为 None 或空字符串时清除，恢复自动抓取。
+#[tauri::command]
+fn set_provider_custom_icon(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider_id: String,
+    data_uri: Option<String>,
+) -> Result<(), String> {
+    let value = data_uri.unwrap_or_default();
+    let value = value.trim();
+    if !value.is_empty() {
+        validate_custom_icon(value)?;
+    }
+    state
+        .db
+        .set_setting(&custom_icon_key(&provider_id), value)
+        .map_err(|e| e.to_string())?;
+    emit_refresh(&app);
+    Ok(())
+}
+
+/// 从图片地址下载图标并保存为站点自定义图标（走该站点的代理策略）。
+#[tauri::command]
+async fn set_provider_icon_from_url(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider_id: String,
+    url: String,
+) -> Result<String, String> {
+    let url = url.trim();
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("图标地址必须以 http:// 或 https:// 开头".into());
+    }
+    let provider = state
+        .db
+        .get_provider(&provider_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "站点不存在".to_string())?;
+    let client = build_client(&provider.proxy_mode, &provider.proxy_url, 10)
+        .map_err(|e| e.to_string())?;
+    let data_uri = try_fetch_image(&client, url)
+        .await
+        .ok_or_else(|| "下载失败，或该地址不是图片 / 图片超过 256 KB".to_string())?;
+    state
+        .db
+        .set_setting(&custom_icon_key(&provider_id), &data_uri)
+        .map_err(|e| e.to_string())?;
+    emit_refresh(&app);
+    Ok(data_uri)
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -683,6 +746,8 @@ pub fn run() {
             read_agent_guide,
             export_providers_template,
             get_provider_favicon,
+            set_provider_custom_icon,
+            set_provider_icon_from_url,
             preview_formula,
             get_executable_path,
             send_test_notification,

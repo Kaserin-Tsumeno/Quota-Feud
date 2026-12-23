@@ -1,8 +1,10 @@
 import React, { useState } from "react";
-import { X } from "lucide-react";
 import { api, formatCny, formatRaw } from "../api";
 import { getI18n, type Lang } from "../i18n";
 import type { DashboardBundle, ProviderView } from "../types";
+import { Button } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+import { Field, Input, Select } from "../ui/Form";
 
 interface Props {
   provider: ProviderView;
@@ -26,11 +28,11 @@ export const ManualEntryModal: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     const num = Number(newBalance);
-    if (Number.isNaN(num) || num < 0) {
-      setErr(lang === "en" ? "Please enter a valid non-negative number" : "请输入有效的非负数字余额");
+    if (newBalance.trim() === "" || Number.isNaN(num) || num < 0) {
+      setErr(lang === "en" ? "Please enter a valid non-negative number" : "请输入有效的非负数字");
       return;
     }
     setSaving(true);
@@ -53,102 +55,72 @@ export const ManualEntryModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-white/10 shadow-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-white">
-              {t.manualModalTitle} — {provider.name}
-            </h3>
-            <p className="text-[11px] text-slate-400">
-              {t.currentRecord}: {formatRaw(provider.latest?.raw_balance, provider.unit_name)} (
-              {formatCny(provider.latest?.cny_balance)})
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-lg hover:bg-white/10 text-slate-400"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`${t.manualModalTitle} · ${provider.name}`}
+      description={`${t.currentRecord}：${formatRaw(provider.latest?.raw_balance, provider.unit_name)}（${formatCny(provider.latest?.cny_balance)}）`}
+      width={440}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button variant="primary" loading={saving} onClick={() => handleSubmit()}>
+            {saving ? t.saving : t.saveAndLog}
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <Field label={`${t.latestBalance} (${provider.unit_name})`}>
+          <Input
+            type="number"
+            step="any"
+            mono
+            value={newBalance}
+            onChange={(e) => setNewBalance(e.target.value)}
+            autoFocus
+            required
+          />
+        </Field>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t.ledgerType}>
+            <Select
+              value={entryType}
+              onChange={setEntryType}
+              options={[
+                { value: "auto", label: t.typeAutoOpt },
+                { value: "consume", label: t.typeConsume },
+                { value: "topup", label: t.typeTopup },
+                { value: "adjust", label: t.typeAdjust },
+              ]}
+            />
+          </Field>
+          <Field label={t.tagLabel}>
+            <Input
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              placeholder={t.tagPlaceholder}
+            />
+          </Field>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs">
-          <div>
-            <label className="block text-slate-300 mb-1">
-              {t.latestBalance} ({provider.unit_name})
-            </label>
-            <input
-              type="number"
-              step="any"
-              value={newBalance}
-              onChange={(e) => setNewBalance(e.target.value)}
-              className="w-full rounded-lg bg-slate-950 border border-white/10 px-3 py-2 text-slate-100 font-mono focus:outline-none focus:border-cyan-400"
-              required
-            />
-          </div>
+        <Field label={t.noteLabel}>
+          <Input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={t.notePlaceholder}
+          />
+        </Field>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-300 mb-1">{t.ledgerType}</label>
-              <select
-                value={entryType}
-                onChange={(e) => setEntryType(e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-white/10 px-2.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-400"
-              >
-                <option value="auto">{t.typeAutoOpt}</option>
-                <option value="consume">{t.typeConsume}</option>
-                <option value="topup">{t.typeTopup}</option>
-                <option value="adjust">{t.typeAdjust}</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">{t.tagLabel}</label>
-              <input
-                type="text"
-                value={tag}
-                onChange={(e) => setTag(e.target.value)}
-                placeholder={t.tagPlaceholder}
-                className="w-full rounded-lg bg-slate-950 border border-white/10 px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-400"
-              />
-            </div>
+        {err && (
+          <div className="rounded-md bg-danger-dim border border-danger/30 px-3 py-2 text-xs text-danger">
+            {err}
           </div>
-
-          <div>
-            <label className="block text-slate-300 mb-1">{t.noteLabel}</label>
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={t.notePlaceholder}
-              className="w-full rounded-lg bg-slate-950 border border-white/10 px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-400"
-            />
-          </div>
-
-          {err && (
-            <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-400/30 text-rose-300">
-              {err}
-            </div>
-          )}
-
-          <div className="pt-2 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300"
-            >
-              {t.cancel}
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold disabled:opacity-50"
-            >
-              {saving ? t.saving : t.saveAndLog}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        )}
+      </form>
+    </Dialog>
   );
 };
