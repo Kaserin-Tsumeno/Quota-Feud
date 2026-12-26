@@ -2,12 +2,20 @@ use anyhow::{anyhow, Result};
 use reqwest::{Client, Proxy};
 use std::time::Duration;
 
-/// Reads Windows WinINet system proxy (`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`)
-/// when ProxyEnable == 1. Falls back to HTTPS_PROXY / HTTP_PROXY env vars.
+/// Reads OS system proxy:
+/// - Windows: WinINet (`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`)
+/// - macOS: `scutil --proxy` (HTTPSEnable / HTTPEnable)
+/// - Fallback: HTTPS_PROXY / HTTP_PROXY env vars
 pub fn detect_system_proxy() -> Option<String> {
     #[cfg(windows)]
     {
         if let Some(p) = read_windows_system_proxy() {
+            return Some(p);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(p) = read_macos_system_proxy() {
             return Some(p);
         }
     }
@@ -16,6 +24,49 @@ pub fn detect_system_proxy() -> Option<String> {
             let trimmed = val.trim();
             if !trimmed.is_empty() {
                 return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn read_macos_system_proxy() -> Option<String> {
+    let out = std::process::Command::new("scutil")
+        .arg("--proxy")
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    parse_scutil_proxy_output(&text)
+}
+
+/// 解析 macOS `scutil --proxy` 输出，优先读取开启的 HTTPS 代理，其次 HTTP 代理。
+pub fn parse_scutil_proxy_output(text: &str) -> Option<String> {
+    let mut kv = std::collections::HashMap::<String, String>::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some((k, v)) = trimmed.split_once(':') {
+            let key = k.trim();
+            let val = v.trim();
+            if !key.is_empty() && !val.is_empty() {
+                kv.insert(key.to_string(), val.to_string());
+            }
+        }
+    }
+    if kv.get("HTTPSEnable").map(String::as_str) == Some("1") {
+        if let (Some(host), Some(port)) = (kv.get("HTTPSProxy"), kv.get("HTTPSPort")) {
+            if !host.is_empty() && !port.is_empty() {
+                return Some(format!("http://{host}:{port}"));
+            }
+        }
+    }
+    if kv.get("HTTPEnable").map(String::as_str) == Some("1") {
+        if let (Some(host), Some(port)) = (kv.get("HTTPProxy"), kv.get("HTTPPort")) {
+            if !host.is_empty() && !port.is_empty() {
+                return Some(format!("http://{host}:{port}"));
             }
         }
     }
@@ -124,9 +175,18 @@ fn read_windows_system_proxy() -> Option<String> {
 /// - "system": uses detected Windows system proxy (or direct if disabled)
 /// - "custom": forces the specified proxy URL (e.g. `http://127.0.0.1:7890`)
 pub fn build_client(proxy_mode: &str, proxy_url: &str, timeout_secs: u64) -> Result<Client> {
+    build_client_with_connect(proxy_mode, proxy_url, timeout_secs, timeout_secs.clamp(3, 15))
+}
+
+pub fn build_client_with_connect(
+    proxy_mode: &str,
+    proxy_url: &str,
+    timeout_secs: u64,
+    connect_timeout_secs: u64,
+) -> Result<Client> {
     let mut builder = Client::builder()
         .timeout(Duration::from_secs(timeout_secs.max(3)))
-        .connect_timeout(Duration::from_secs(timeout_secs.clamp(3, 15)))
+        .connect_timeout(Duration::from_secs(connect_timeout_secs.clamp(2, 15)))
         .user_agent("QuotaFeud/1.0");
 
     match proxy_mode {
@@ -161,4 +221,46 @@ pub fn build_client(proxy_mode: &str, proxy_url: &str, timeout_secs: u64) -> Res
     builder
         .build()
         .map_err(|e| anyhow!("构建 HTTP 客户端失败: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_macos_scutil_https_and_http_proxy() {
+        let sample = r#"
+<dictionary> {
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7891
+  HTTPSProxy : 127.0.0.1
+  SOCKSEnable : 1
+  SOCKSPort : 7892
+  SOCKSProxy : 127.0.0.1
+}
+"#;
+        assert_eq!(
+            parse_scutil_proxy_output(sample).as_deref(),
+            Some("http://127.0.0.1:7891")
+        );
+
+        let http_only = r#"
+<dictionary> {
+  HTTPEnable : 1
+  HTTPPort : 10809
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 0
+}
+"#;
+        assert_eq!(
+            parse_scutil_proxy_output(http_only).as_deref(),
+            Some("http://127.0.0.1:10809")
+        );
+
+        let disabled = "<dictionary> {\n  HTTPEnable : 0\n  HTTPSEnable : 0\n}\n";
+        assert_eq!(parse_scutil_proxy_output(disabled), None);
+    }
 }

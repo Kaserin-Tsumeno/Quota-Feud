@@ -3,12 +3,28 @@ import type { I18n, Lang } from "../../i18n";
 import type { ProviderView } from "../../types";
 
 export interface AmountParts {
-  /** 货币符号（单独缩小显示），可能为空 */
+  /** 前置货币符号（单独缩小显示），可能为空 */
   symbol: string;
-  /** 数字部分 */
+  /** 主数字部分 */
   value: string;
+  /** 后置单位后缀（如 pts / credits，单独缩小显示，避免迷你浮窗截断） */
+  unit?: string;
   /** 无数据 */
   empty: boolean;
+}
+
+/** 仅数字部分的紧凑格式（不含单位） */
+function formatCompactNumber(val: number, unit: string, lang: Lang): string {
+  const abs = Math.abs(val);
+  if (abs >= 100_000) {
+    return lang === "zh"
+      ? `${(val / 10_000).toLocaleString("zh-CN", { maximumFractionDigits: 1 })}万`
+      : `${(val / 1_000).toLocaleString("en-US", { maximumFractionDigits: 1 })}k`;
+  }
+  if (unit === "pts" || unit === "credits") {
+    return Math.round(val).toLocaleString("zh-CN");
+  }
+  return val.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 }
 
 /** 站点主金额：人民币优先；仅计点站点或切换到原始单位时显示原始余额 */
@@ -21,7 +37,12 @@ export function primaryAmount(p: ProviderView, showRaw: boolean, lang: Lang): Am
     const u = p.unit_name;
     if (u === "USD" || u === "$") return { symbol: "$", value: formatMoney(raw), empty: false };
     if (u === "CNY" || u === "¥") return { symbol: "¥", value: formatMoney(raw), empty: false };
-    return { symbol: "", value: formatRawCompact(raw, u, lang), empty: false };
+    return {
+      symbol: "",
+      value: formatCompactNumber(raw, u, lang),
+      unit: u || undefined,
+      empty: false,
+    };
   }
   if (cny === null || cny === undefined) return { symbol: "", value: "—", empty: true };
   return { symbol: "¥", value: formatMoney(cny), empty: false };

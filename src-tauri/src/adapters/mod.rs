@@ -1,5 +1,6 @@
 pub mod custom_jsonpath;
 pub mod manual;
+pub mod nodes;
 pub mod oneapi;
 
 use crate::models::{AdapterSchema, Provider};

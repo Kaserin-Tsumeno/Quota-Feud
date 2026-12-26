@@ -12,6 +12,14 @@ export interface BalanceSnapshot {
   error_message: string | null;
 }
 
+export interface ProviderNode {
+  label: string;
+  url: string;
+  proxy_mode: "inherit" | "direct" | "system" | "custom" | string;
+  proxy_url: string;
+  enabled: boolean;
+}
+
 export interface CycleInfo {
   algo: "balance" | "periodic" | string;
   cycle_type: string;

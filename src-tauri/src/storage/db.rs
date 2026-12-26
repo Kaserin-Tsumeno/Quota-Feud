@@ -173,7 +173,7 @@ impl Database {
                 ("poll_interval_minutes", "5"),
                 ("polling_paused", "false"),
                 ("always_on_top", "true"),
-                ("widget_opacity", "0.86"),
+                ("widget_opacity", "0.96"),
                 ("widget_compact", "false"),
                 ("mini_provider_id", "all"),
                 ("widget_display_unit", "cny"),

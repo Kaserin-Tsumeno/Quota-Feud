@@ -1,4 +1,5 @@
-use crate::core::http_client::build_client;
+use crate::adapters::nodes::resolve_provider_nodes;
+use crate::core::http_client::build_client_with_connect;
 use crate::models::Provider;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use regex::Regex;
@@ -37,27 +38,19 @@ fn extract_origin(url: &str) -> Option<(String, String)> {
     Some((scheme.to_lowercase(), host_port.to_lowercase()))
 }
 
-fn build_candidate_origins(provider: &Provider) -> Vec<String> {
+fn origin_candidates(url: &str) -> Vec<String> {
     let mut origins = Vec::new();
     let mut push_unique = |o: String| {
         if !o.is_empty() && !origins.contains(&o) {
             origins.push(o);
         }
     };
-
-    let mut add = |url: &str| {
-        if let Some((scheme, host)) = extract_origin(url) {
-            push_unique(format!("{scheme}://{host}"));
-            if let Some(stripped) = host.strip_prefix("api.") {
-                push_unique(format!("{scheme}://{stripped}"));
-                push_unique(format!("{scheme}://www.{stripped}"));
-            }
+    if let Some((scheme, host)) = extract_origin(url) {
+        push_unique(format!("{scheme}://{host}"));
+        if let Some(stripped) = host.strip_prefix("api.") {
+            push_unique(format!("{scheme}://{stripped}"));
+            push_unique(format!("{scheme}://www.{stripped}"));
         }
-    };
-
-    add(&provider.base_url);
-    for fb in &provider.fallback_urls {
-        add(fb);
     }
     origins
 }
@@ -171,48 +164,61 @@ async fn fetch_href(client: &reqwest::Client, origin: &str, href: &str) -> Optio
 }
 
 /// 抓取站点图标，返回 data URI。顺序：
-/// 1. One-API / New-API 中转站：`/api/status` 中站长设置的 Logo
-/// 2. 首页 HTML 声明的图标（apple-touch-icon 优先）
-/// 3. 常见路径 `/favicon.ico` 等
+/// 1. 逐节点使用各自独立代理策略（上次成功节点优先）
+/// 2. One-API / New-API 中转站：`/api/status` 中站长设置的 Logo
+/// 3. 首页 HTML 声明的图标（apple-touch-icon 优先）
+/// 4. 常见路径 `/favicon.ico` 等
 pub async fn fetch_provider_favicon(provider: &Provider) -> Option<String> {
-    let client = build_client(&provider.proxy_mode, &provider.proxy_url, 6).ok()?;
-    let origins = build_candidate_origins(provider);
+    let nodes = resolve_provider_nodes(provider);
+    let mut visited = Vec::<String>::new();
 
-    for origin in &origins {
-        if provider.adapter_type == "oneapi_newapi" {
-            if let Ok(resp) = client.get(format!("{origin}/api/status")).send().await {
+    for node in &nodes {
+        let Ok(client) = build_client_with_connect(&node.proxy_mode, &node.proxy_url, 6, 4) else {
+            continue;
+        };
+
+        for origin in origin_candidates(&node.url) {
+            let dedup_key = format!("{}|{}|{origin}", node.proxy_mode, node.proxy_url);
+            if visited.contains(&dedup_key) {
+                continue;
+            }
+            visited.push(dedup_key);
+
+            if provider.adapter_type == "oneapi_newapi" {
+                if let Ok(resp) = client.get(format!("{origin}/api/status")).send().await {
+                    if resp.status().is_success() {
+                        if let Ok(body) = resp.json::<Value>().await {
+                            if let Some(logo) = extract_status_logo(&body) {
+                                if let Some(d) = fetch_href(&client, &origin, &logo).await {
+                                    return Some(d);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Ok(resp) = client.get(&origin).send().await {
                 if resp.status().is_success() {
-                    if let Ok(body) = resp.json::<Value>().await {
-                        if let Some(logo) = extract_status_logo(&body) {
-                            if let Some(d) = fetch_href(&client, origin, &logo).await {
+                    if let Ok(html) = resp.text().await {
+                        let cut = html
+                            .char_indices()
+                            .nth(65_536)
+                            .map(|(i, _)| i)
+                            .unwrap_or(html.len());
+                        for href in extract_icon_hrefs(&html[..cut]) {
+                            if let Some(d) = fetch_href(&client, &origin, &href).await {
                                 return Some(d);
                             }
                         }
                     }
                 }
             }
-        }
 
-        if let Ok(resp) = client.get(origin).send().await {
-            if resp.status().is_success() {
-                if let Ok(html) = resp.text().await {
-                    let cut = html
-                        .char_indices()
-                        .nth(65_536)
-                        .map(|(i, _)| i)
-                        .unwrap_or(html.len());
-                    for href in extract_icon_hrefs(&html[..cut]) {
-                        if let Some(d) = fetch_href(&client, origin, &href).await {
-                            return Some(d);
-                        }
-                    }
+            for path in ["/favicon.ico", "/favicon.png", "/favicon.svg", "/logo.png"] {
+                if let Some(d) = try_fetch_image(&client, &format!("{origin}{path}")).await {
+                    return Some(d);
                 }
-            }
-        }
-
-        for path in ["/favicon.ico", "/favicon.png", "/favicon.svg", "/logo.png"] {
-            if let Some(d) = try_fetch_image(&client, &format!("{origin}{path}")).await {
-                return Some(d);
             }
         }
     }

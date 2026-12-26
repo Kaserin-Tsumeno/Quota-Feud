@@ -127,6 +127,7 @@ export const ProvidersTab: React.FC<Props> = ({
                           >
                             {a.symbol}
                             {a.value}
+                            {a.unit && <span className="text-2xs font-normal text-fg-2 ml-0.5">{a.unit}</span>}
                           </div>
                           <FuelCells gauge={g} width="full" height={4} gap={2} />
                         </div>

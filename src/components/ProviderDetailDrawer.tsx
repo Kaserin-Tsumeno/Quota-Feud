@@ -2,7 +2,7 @@ import React from "react";
 import { Edit3, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react";
 import { formatCny, formatMoney, formatRaw } from "../api";
 import { getI18n, type Lang } from "../i18n";
-import type { ProviderView } from "../types";
+import type { ProviderNode, ProviderView } from "../types";
 import { Button } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { Drawer } from "../ui/Dialog";
@@ -41,6 +41,13 @@ export const ProviderDetailDrawer: React.FC<Props> = ({
   const a = primaryAmount(p, false, lang);
   const full = getGaugeFull(p);
   const bd = p.latest?.breakdown || {};
+  const configuredNodes: ProviderNode[] = Array.isArray(p.adapter_config?.nodes)
+    ? (p.adapter_config.nodes as ProviderNode[]).filter((n) => n && n.url)
+    : [];
+  const totalNodeCount =
+    configuredNodes.length > 0
+      ? configuredNodes.length
+      : (p.base_url ? 1 : 0) + (p.fallback_urls?.length ?? 0);
 
   const authSummary =
     p.adapter_type === "manual_external"
@@ -122,6 +129,7 @@ export const ProviderDetailDrawer: React.FC<Props> = ({
               >
                 {a.symbol && <span className="text-base text-fg-2 mr-0.5">{a.symbol}</span>}
                 {a.empty ? t.noData : a.value}
+                {a.unit && <span className="text-sm font-normal text-fg-2 ml-1">{a.unit}</span>}
               </div>
             </div>
             <div className="text-right">
@@ -166,6 +174,30 @@ export const ProviderDetailDrawer: React.FC<Props> = ({
         <div className="rounded-xl bg-bg border border-line divide-y divide-line text-xs">
           <InfoRow label={t.detailAuth} value={authSummary} />
           <InfoRow label={t.detailUrl} value={p.base_url || "—"} mono />
+          {totalNodeCount > 1 && (
+            <InfoRow
+              label={t.detailNodes}
+              value={
+                configuredNodes.length > 0
+                  ? configuredNodes
+                      .filter((n) => n.enabled !== false)
+                      .map((n) => {
+                        const mode =
+                          n.proxy_mode === "direct"
+                            ? t.direct
+                            : n.proxy_mode === "system"
+                              ? t.systemProxy
+                              : n.proxy_mode === "custom"
+                                ? t.customProxy
+                                : t.proxyInheritOpt;
+                        return `${n.label ? `${n.label} · ` : ""}${n.url} [${mode}]`;
+                      })
+                      .join("\n")
+                  : [p.base_url, ...p.fallback_urls].filter(Boolean).join("\n")
+              }
+              mono
+            />
+          )}
           <InfoRow label={t.detailProxy} value={proxySummary} mono={p.proxy_mode === "custom"} />
           <InfoRow
             label={t.detailConv}
@@ -179,7 +211,7 @@ export const ProviderDetailDrawer: React.FC<Props> = ({
               mono
             />
           )}
-          {bd.node !== undefined && <InfoRow label={t.node} value={String(bd.node)} mono />}
+          {bd.node !== undefined && <InfoRow label={t.hitNodeLabel} value={String(bd.node)} mono />}
           {p.alert_threshold_cny !== null && p.alert_threshold_cny !== undefined && (
             <InfoRow label={t.alertCnyLabel} value={formatCny(p.alert_threshold_cny)} mono />
           )}
@@ -202,6 +234,6 @@ const InfoRow: React.FC<{ label: string; value: string; mono?: boolean }> = ({
 }) => (
   <div className="flex items-start justify-between gap-4 px-3.5 py-2.5">
     <span className="text-fg-3 shrink-0">{label}</span>
-    <span className={cn("text-fg text-right break-all", mono && "num")}>{value}</span>
+    <span className={cn("text-fg text-right break-all whitespace-pre-line", mono && "num")}>{value}</span>
   </div>
 );

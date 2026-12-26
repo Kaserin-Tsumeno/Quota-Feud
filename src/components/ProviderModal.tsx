@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   Bell,
   Calculator,
   CheckCircle2,
@@ -7,7 +9,9 @@ import {
   Image as ImageIcon,
   KeyRound,
   Layers,
+  Plus,
   ShieldCheck,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { api, formatCny, formatRaw } from "../api";
@@ -17,10 +21,11 @@ import type {
   DashboardBundle,
   FormulaPreviewResult,
   ProviderInput,
+  ProviderNode,
   ProviderView,
   TestConnectionResult,
 } from "../types";
-import { Button } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { cn } from "../ui/cn";
 import { Drawer } from "../ui/Dialog";
 import { Field, Input, Select, SettingRow, Switch, Textarea } from "../ui/Form";
@@ -38,6 +43,39 @@ interface Props {
   initialSection?: SectionKey;
   onClose: () => void;
   onSaved: (bundle: DashboardBundle) => void;
+}
+
+function buildInitialNodes(
+  editing: ProviderView | null,
+  fallbackSchema?: AdapterSchema
+): ProviderNode[] {
+  const rawNodes = editing?.adapter_config?.nodes;
+  if (Array.isArray(rawNodes) && rawNodes.length > 0) {
+    const parsed = rawNodes
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
+      .map((x) => ({
+        label: String(x.label ?? ""),
+        url: String(x.url ?? ""),
+        proxy_mode: String(x.proxy_mode ?? "inherit"),
+        proxy_url: String(x.proxy_url ?? ""),
+        enabled: x.enabled !== false,
+      }));
+    if (parsed.length > 0) return parsed;
+  }
+  const base = editing?.base_url ?? fallbackSchema?.default_base_url ?? "";
+  const fbs = editing?.fallback_urls ?? fallbackSchema?.default_fallback_urls ?? [];
+  const list: ProviderNode[] = [];
+  if (base.trim()) {
+    list.push({ label: "", url: base.trim(), proxy_mode: "inherit", proxy_url: "", enabled: true });
+  }
+  for (const fb of fbs) {
+    if (fb.trim()) {
+      list.push({ label: "", url: fb.trim(), proxy_mode: "inherit", proxy_url: "", enabled: true });
+    }
+  }
+  return list.length > 0
+    ? list
+    : [{ label: "", url: "", proxy_mode: "inherit", proxy_url: "", enabled: true }];
 }
 
 export const ProviderModal: React.FC<Props> = ({
@@ -62,11 +100,11 @@ export const ProviderModal: React.FC<Props> = ({
   );
   const [name, setName] = useState(editing?.name || "");
   const [enabled, setEnabled] = useState(editing?.enabled ?? true);
-  const [baseUrl, setBaseUrl] = useState(
-    editing?.base_url ?? initialSchema?.default_base_url ?? ""
+  const [nodes, setNodes] = useState<ProviderNode[]>(() =>
+    buildInitialNodes(editing, initialSchema)
   );
-  const [fallbackText, setFallbackText] = useState(
-    (editing?.fallback_urls ?? initialSchema?.default_fallback_urls ?? []).join("\n")
+  const [manualSiteUrl, setManualSiteUrl] = useState(
+    editing?.base_url ?? initialSchema?.default_base_url ?? ""
   );
   const [authMode, setAuthMode] = useState(
     editing?.auth_mode || initialSchema?.default_auth_mode || "dpapi"
@@ -153,8 +191,8 @@ export const ProviderModal: React.FC<Props> = ({
     if (editing) return;
     const sc = schemas.find((s) => s.adapter_type === nextType);
     if (!sc) return;
-    setBaseUrl(sc.default_base_url);
-    setFallbackText(sc.default_fallback_urls.join("\n"));
+    setNodes(buildInitialNodes(null, sc));
+    setManualSiteUrl(sc.default_base_url);
     setAuthMode(sc.default_auth_mode);
     setAuthEnvVar(sc.default_env_var);
     setProxyMode(sc.default_proxy_mode);
@@ -169,11 +207,62 @@ export const ProviderModal: React.FC<Props> = ({
     setExtraSecrets({});
   };
 
+  const updateNode = (idx: number, patch: Partial<ProviderNode>) => {
+    setNodes((prev) => prev.map((n, i) => (i === idx ? { ...n, ...patch } : n)));
+  };
+
+  const moveNode = (idx: number, delta: -1 | 1) => {
+    setNodes((prev) => {
+      const nextIdx = idx + delta;
+      if (nextIdx < 0 || nextIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, item);
+      return copy;
+    });
+  };
+
+  const removeNode = (idx: number) => {
+    setNodes((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
+  };
+
+  const addNode = () => {
+    setNodes((prev) => [
+      ...prev,
+      { label: "", url: "", proxy_mode: "inherit", proxy_url: "", enabled: true },
+    ]);
+  };
+
   const buildPayload = (): ProviderInput => {
     const cleanExtra: Record<string, string> = {};
     Object.entries(extraSecrets).forEach(([k, v]) => {
       if (v.trim()) cleanExtra[k] = v.trim();
     });
+
+    const isManual = adapterType === "manual_external";
+    const cleanedNodes: ProviderNode[] = nodes
+      .map((n) => ({
+        label: n.label.trim(),
+        url: n.url.trim(),
+        proxy_mode: n.proxy_mode || "inherit",
+        proxy_url: n.proxy_url.trim(),
+        enabled: n.enabled,
+      }))
+      .filter((n) => n.url.length > 0);
+    const activeNodeUrls = cleanedNodes.filter((n) => n.enabled).map((n) => n.url);
+    const primaryUrl = isManual
+      ? manualSiteUrl.trim()
+      : activeNodeUrls[0] ?? cleanedNodes[0]?.url ?? "";
+    const fallbackList = isManual
+      ? []
+      : (activeNodeUrls.length > 0 ? activeNodeUrls : cleanedNodes.map((n) => n.url)).slice(1);
+
+    const nextConfig: Record<string, unknown> = { ...adapterConfig };
+    if (isManual) {
+      delete nextConfig.nodes;
+    } else {
+      nextConfig.nodes = cleanedNodes;
+    }
 
     return {
       id: editing?.id ?? null,
@@ -181,16 +270,13 @@ export const ProviderModal: React.FC<Props> = ({
       adapter_type: adapterType,
       enabled,
       sort_order: editing?.sort_order ?? null,
-      base_url: baseUrl.trim(),
-      fallback_urls: fallbackText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean),
+      base_url: primaryUrl,
+      fallback_urls: fallbackList,
       auth_mode: authMode,
       auth_env_var: authEnvVar.trim(),
       auth_secret_plain: authSecretPlain.trim() || null,
       extra_secrets_plain: Object.keys(cleanExtra).length > 0 ? cleanExtra : null,
-      adapter_config: adapterConfig,
+      adapter_config: nextConfig,
       proxy_mode: proxyMode,
       proxy_url: proxyUrl.trim() || defaultProxyUrl,
       unit_name: unitName.trim() || "CNY",
@@ -344,24 +430,121 @@ export const ProviderModal: React.FC<Props> = ({
 
             {section === "auth" && (
               <div className="space-y-4">
-                <Field label={t.baseUrlLabel}>
-                  <Input
-                    mono
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                    placeholder="https://api.example.com"
-                  />
-                </Field>
+                {adapterType === "manual_external" ? (
+                  <Field label={t.manualSiteUrlLabel}>
+                    <Input
+                      mono
+                      value={manualSiteUrl}
+                      onChange={(e) => setManualSiteUrl(e.target.value)}
+                      placeholder="https://example.com"
+                    />
+                  </Field>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-medium text-fg-2">{t.nodesTitle}</div>
+                        <div className="text-2xs text-fg-3 mt-0.5">{t.nodesHint}</div>
+                      </div>
+                      <Button size="sm" variant="secondary" icon={<Plus />} onClick={addNode}>
+                        {t.addNode}
+                      </Button>
+                    </div>
 
-                <Field label={t.fallbackLabel}>
-                  <Textarea
-                    rows={2}
-                    mono
-                    value={fallbackText}
-                    onChange={(e) => setFallbackText(e.target.value)}
-                    placeholder="https://backup.example.com"
-                  />
-                </Field>
+                    <div className="space-y-2">
+                      {nodes.map((node, idx) => (
+                        <div
+                          key={idx}
+                          className={cn(
+                            "rounded-lg border border-line bg-bg p-3 space-y-2 transition-opacity",
+                            !node.enabled && "opacity-55"
+                          )}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={cn(
+                                "text-2xs px-1.5 py-0.5 rounded border shrink-0 num",
+                                idx === 0
+                                  ? "border-amber/35 bg-amber-dim text-amber"
+                                  : "border-line-2 text-fg-3"
+                              )}
+                            >
+                              #{idx + 1} {idx === 0 ? t.nodePrimaryTag : t.nodeBackupTag}
+                            </span>
+                            <Input
+                              value={node.label}
+                              onChange={(e) => updateNode(idx, { label: e.target.value })}
+                              placeholder={t.nodeLabelPlaceholder}
+                              className="h-7 text-xs flex-1 min-w-0"
+                            />
+                            <Switch
+                              checked={node.enabled}
+                              onChange={(v) => updateNode(idx, { enabled: v })}
+                            />
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <IconButton
+                                size="sm"
+                                label="↑"
+                                disabled={idx === 0}
+                                onClick={() => moveNode(idx, -1)}
+                              >
+                                <ArrowUp />
+                              </IconButton>
+                              <IconButton
+                                size="sm"
+                                label="↓"
+                                disabled={idx === nodes.length - 1}
+                                onClick={() => moveNode(idx, 1)}
+                              >
+                                <ArrowDown />
+                              </IconButton>
+                              <IconButton
+                                size="sm"
+                                label={t.deleteBtn}
+                                disabled={nodes.length <= 1}
+                                className="hover:!text-danger hover:!bg-danger-dim"
+                                onClick={() => removeNode(idx)}
+                              >
+                                <Trash2 />
+                              </IconButton>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <Input
+                              mono
+                              value={node.url}
+                              onChange={(e) => updateNode(idx, { url: e.target.value })}
+                              placeholder={t.nodeUrlPlaceholder}
+                              className="flex-1 min-w-0"
+                            />
+                            <Select
+                              className="w-[126px] shrink-0"
+                              value={node.proxy_mode}
+                              onChange={(v) => updateNode(idx, { proxy_mode: v })}
+                              options={[
+                                { value: "inherit", label: t.proxyInheritOpt },
+                                { value: "direct", label: t.direct },
+                                { value: "system", label: t.systemProxy },
+                                { value: "custom", label: t.customProxy },
+                              ]}
+                            />
+                          </div>
+
+                          {node.proxy_mode === "custom" && (
+                            <Input
+                              mono
+                              value={node.proxy_url}
+                              onChange={(e) => updateNode(idx, { proxy_url: e.target.value })}
+                              placeholder={defaultProxyUrl || "http://127.0.0.1:7890"}
+                              className="h-7 text-xs"
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="rounded-lg border border-line bg-bg p-3.5 space-y-3.5">
                   <div className="flex items-start gap-2 text-xs text-fg-2">
@@ -810,11 +993,18 @@ export const ProviderModal: React.FC<Props> = ({
                     )}
                   </div>
                   {testResult.raw_balance !== null && (
-                    <div className="mt-1 num text-fg-2">
-                      {formatRaw(testResult.raw_balance, testResult.unit_name)} →{" "}
-                      <span className="text-fg font-semibold">
-                        {formatCny(testResult.cny_balance)}
+                    <div className="mt-1 num text-fg-2 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span>
+                        {formatRaw(testResult.raw_balance, testResult.unit_name)} →{" "}
+                        <span className="text-fg font-semibold">
+                          {formatCny(testResult.cny_balance)}
+                        </span>
                       </span>
+                      {typeof testResult.breakdown?.node === "string" && (
+                        <span className="text-fg-3">
+                          {t.hitNodeLabel}: {testResult.breakdown.node}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>

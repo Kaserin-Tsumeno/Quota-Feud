@@ -148,6 +148,12 @@ pub async fn poll_provider(db: &Database, provider: &Provider) -> Result<Option<
         }
     };
 
+    if let Ok(Some(prev)) = db.get_latest_snapshot(&provider.id) {
+        if let Some(node_url) = prev.breakdown.get("node_url").and_then(|v| v.as_str()) {
+            crate::adapters::nodes::seed_preferred_node(&provider.id, node_url);
+        }
+    }
+
     let secrets = creds.all_secrets();
     let outcome = match adapter.fetch_balance(provider, &creds).await {
         Ok(o) => o,

@@ -1,5 +1,6 @@
+use crate::adapters::nodes::{record_preferred_node, resolve_provider_nodes};
 use crate::adapters::{parse_json_f64, BalanceAdapter, FetchOutcome, ResolvedCredentials};
-use crate::core::http_client::build_client;
+use crate::core::http_client::build_client_with_connect;
 use crate::models::{AdapterSchema, ConfigFieldSchema, Provider, SelectOption};
 use crate::security::masker::mask_sensitive;
 use anyhow::{anyhow, Result};
@@ -95,9 +96,9 @@ impl BalanceAdapter for OneApiAdapter {
         provider: &Provider,
         creds: &ResolvedCredentials,
     ) -> Result<FetchOutcome> {
-        let base = provider.base_url.trim().trim_end_matches('/');
-        if base.is_empty() {
-            return Err(anyhow!("请填写中转站 Base URL（如 https://api.example.com）"));
+        let resolved_nodes = resolve_provider_nodes(provider);
+        if resolved_nodes.is_empty() {
+            return Err(anyhow!("请至少添加一个中转站节点地址（如 https://api.example.com）"));
         }
 
         let mode = provider
@@ -106,74 +107,123 @@ impl BalanceAdapter for OneApiAdapter {
             .and_then(|v| v.as_str())
             .unwrap_or("auto");
 
-        let client = build_client(&provider.proxy_mode, &provider.proxy_url, 15)?;
         let secrets = creds.all_secrets();
         let start = Instant::now();
-
         let try_plan_a = mode == "auto" || mode == "openai_billing";
         let try_plan_b = mode == "auto" || mode == "newapi_self";
+        let total_timeout = if resolved_nodes.len() > 1 { 8 } else { 12 };
 
-        let mut plan_a_err: Option<String> = None;
+        let access_token = creds.extra_secrets.get("access_token").map(String::as_str);
+        let user_id = provider
+            .adapter_config
+            .get("new_api_user")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let fallback_token = if mode == "newapi_self" {
+            creds.primary_secret.as_deref()
+        } else {
+            None
+        };
+        let effective_token = access_token.or(fallback_token);
 
-        if try_plan_a {
-            if let Some(api_key) = creds.primary_secret.as_deref() {
-                match fetch_plan_a(&client, base, api_key, provider, &secrets, start).await {
-                    Ok(outcome) => return Ok(outcome),
+        let mut errors: Vec<String> = Vec::new();
+        let multi = resolved_nodes.len() > 1;
+
+        for node in &resolved_nodes {
+            let base = node.url.trim().trim_end_matches('/');
+            let node_label = node.display_name();
+            let client =
+                match build_client_with_connect(&node.proxy_mode, &node.proxy_url, total_timeout, 5)
+                {
+                    Ok(c) => c,
                     Err(e) => {
-                        plan_a_err = Some(e.to_string());
-                        if !try_plan_b {
-                            return Err(e);
+                        errors.push(if multi {
+                            format!("{node_label}: {e}")
+                        } else {
+                            e.to_string()
+                        });
+                        continue;
+                    }
+                };
+
+            let mut plan_a_err: Option<String> = None;
+
+            if try_plan_a {
+                if let Some(api_key) = creds.primary_secret.as_deref() {
+                    match fetch_plan_a(&client, base, api_key, provider, &secrets, start).await {
+                        Ok(mut outcome) => {
+                            record_preferred_node(&provider.id, &node.url);
+                            if let Some(obj) = outcome.breakdown.as_object_mut() {
+                                obj.insert("node".into(), json!(node_label));
+                                obj.insert("node_url".into(), json!(node.url));
+                                obj.insert("proxy_mode".into(), json!(node.proxy_mode));
+                            }
+                            return Ok(outcome);
+                        }
+                        Err(e) => {
+                            plan_a_err = Some(e.to_string());
+                            if !try_plan_b {
+                                errors.push(if multi {
+                                    format!("{node_label}: {e}")
+                                } else {
+                                    e.to_string()
+                                });
+                                continue;
+                            }
                         }
                     }
+                } else if !try_plan_b {
+                    return Err(anyhow!("尚未配置中转站 API Key"));
+                } else {
+                    plan_a_err = Some("未配置主 API Key".into());
                 }
-            } else if !try_plan_b {
-                return Err(anyhow!("尚未配置中转站 API Key"));
-            } else {
-                plan_a_err = Some("未配置主 API Key".into());
+            }
+
+            if try_plan_b {
+                if let Some(token) = effective_token {
+                    match fetch_plan_b(&client, base, token, user_id, provider, &secrets, start)
+                        .await
+                    {
+                        Ok(mut outcome) => {
+                            record_preferred_node(&provider.id, &node.url);
+                            if let Some(obj) = outcome.breakdown.as_object_mut() {
+                                obj.insert("node".into(), json!(node_label));
+                                obj.insert("node_url".into(), json!(node.url));
+                                obj.insert("proxy_mode".into(), json!(node.proxy_mode));
+                            }
+                            return Ok(outcome);
+                        }
+                        Err(e) => {
+                            let msg = if let Some(err_a) = plan_a_err {
+                                format!("{err_a}；回退方案 B 也失败：{e}")
+                            } else {
+                                e.to_string()
+                            };
+                            errors.push(if multi {
+                                format!("{node_label}: {msg}")
+                            } else {
+                                msg
+                            });
+                        }
+                    }
+                } else if let Some(err_a) = plan_a_err {
+                    return Err(anyhow!(
+                        "{err_a}（点「配置」填入后台「个人设置」里的系统访问令牌 AccessToken 与数字用户 ID 即可）"
+                    ));
+                } else {
+                    return Err(anyhow!(
+                        "尚未配置管理令牌：请点「配置」填入后台「个人设置」里的系统访问令牌 (AccessToken) 与数字用户 ID"
+                    ));
+                }
             }
         }
 
-        if try_plan_b {
-            let access_token = creds
-                .extra_secrets
-                .get("access_token")
-                .map(String::as_str);
-            let user_id = provider
-                .adapter_config
-                .get("new_api_user")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim();
-
-            let fallback_token = if mode == "newapi_self" {
-                creds.primary_secret.as_deref()
-            } else {
-                None
-            };
-            let effective_token = access_token.or(fallback_token);
-
-            if let Some(token) = effective_token {
-                match fetch_plan_b(&client, base, token, user_id, provider, &secrets, start).await {
-                    Ok(outcome) => return Ok(outcome),
-                    Err(e) => {
-                        if let Some(err_a) = plan_a_err {
-                            return Err(anyhow!("{err_a}；回退方案 B 也失败：{e}"));
-                        }
-                        return Err(e);
-                    }
-                }
-            } else if let Some(err_a) = plan_a_err {
-                return Err(anyhow!(
-                    "{err_a}（点「配置」填入后台「个人设置」里的系统访问令牌 AccessToken 与数字用户 ID 即可）"
-                ));
-            } else {
-                return Err(anyhow!(
-                    "尚未配置管理令牌：请点「配置」填入后台「个人设置」里的系统访问令牌 (AccessToken) 与数字用户 ID"
-                ));
-            }
+        if errors.is_empty() {
+            Err(anyhow!("无法探测该站点余额"))
+        } else {
+            Err(anyhow!("{}", errors.join("；")))
         }
-
-        Err(anyhow!("无法探测该站点余额"))
     }
 }
 

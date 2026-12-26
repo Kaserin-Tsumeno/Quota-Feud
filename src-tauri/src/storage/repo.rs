@@ -649,9 +649,9 @@ impl Database {
             polling_paused: self.get_setting("polling_paused", "false") == "true",
             always_on_top: self.get_setting("always_on_top", "true") == "true",
             widget_opacity: self
-                .get_setting("widget_opacity", "0.86")
+                .get_setting("widget_opacity", "0.96")
                 .parse()
-                .unwrap_or(0.86),
+                .unwrap_or(0.96),
             widget_compact: self.get_setting("widget_compact", "false") == "true",
             mini_provider_id: self.get_setting("mini_provider_id", "all"),
             widget_display_unit: self.get_setting("widget_display_unit", "cny"),

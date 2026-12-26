@@ -181,8 +181,8 @@ export const SettingsTab: React.FC<Props> = ({
             >
               <Slider
                 className="w-44"
-                min={0.55}
-                max={0.98}
+                min={0.6}
+                max={1}
                 step={0.01}
                 value={opacityDraft}
                 onChange={setOpacityDraft}

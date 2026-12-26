@@ -271,7 +271,7 @@ fn update_settings(
     if let Some(v) = patch.widget_opacity {
         state
             .db
-            .set_setting("widget_opacity", &format!("{:.2}", v.clamp(0.45, 0.98)))
+            .set_setting("widget_opacity", &format!("{:.2}", v.clamp(0.45, 1.0)))
             .map_err(|e| e.to_string())?;
     }
     if let Some(v) = patch.widget_compact {

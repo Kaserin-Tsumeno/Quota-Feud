@@ -1,5 +1,6 @@
+use crate::adapters::nodes::{record_preferred_node, resolve_provider_nodes};
 use crate::adapters::{parse_json_f64, BalanceAdapter, FetchOutcome, ResolvedCredentials};
-use crate::core::http_client::build_client;
+use crate::core::http_client::build_client_with_connect;
 use crate::models::{AdapterSchema, ConfigFieldSchema, Provider, SelectOption};
 use crate::security::masker::mask_sensitive;
 use anyhow::{anyhow, Result};
@@ -127,33 +128,9 @@ impl BalanceAdapter for CustomJsonPathAdapter {
             .unwrap_or("")
             .trim();
 
-        let mut targets: Vec<(String, String)> = Vec::new();
-        let mut push_node = |raw: &str| {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                return;
-            }
-            let full_url = if endpoint_path.is_empty() {
-                trimmed.to_string()
-            } else {
-                format!(
-                    "{}/{}",
-                    trimmed.trim_end_matches('/'),
-                    endpoint_path.trim_start_matches('/')
-                )
-            };
-            if !targets.iter().any(|(_, u)| u == &full_url) {
-                targets.push((trimmed.to_string(), full_url));
-            }
-        };
-
-        push_node(&provider.base_url);
-        for fb in &provider.fallback_urls {
-            push_node(fb);
-        }
-
-        if targets.is_empty() {
-            return Err(anyhow!("请填写完整的余额查询 URL"));
+        let resolved_nodes = resolve_provider_nodes(provider);
+        if resolved_nodes.is_empty() {
+            return Err(anyhow!("请至少添加一个有效的节点地址"));
         }
 
         let placement = cfg
@@ -194,12 +171,32 @@ impl BalanceAdapter for CustomJsonPathAdapter {
             .unwrap_or("apikey")
             .trim();
 
-        let client = build_client(&provider.proxy_mode, &provider.proxy_url, 15)?;
         let secrets = creds.all_secrets();
         let start = Instant::now();
-        let mut last_err = String::new();
+        let total_timeout = if resolved_nodes.len() > 1 { 8 } else { 12 };
+        let mut errors: Vec<String> = Vec::new();
 
-        for (node_label, url) in targets {
+        for node in &resolved_nodes {
+            let node_label = node.display_name();
+            let url = if endpoint_path.is_empty() {
+                node.url.clone()
+            } else {
+                format!(
+                    "{}/{}",
+                    node.url.trim_end_matches('/'),
+                    endpoint_path.trim_start_matches('/')
+                )
+            };
+
+            let client =
+                match build_client_with_connect(&node.proxy_mode, &node.proxy_url, total_timeout, 5)
+                {
+                    Ok(c) => c,
+                    Err(e) => {
+                        errors.push(format!("{node_label}: {e}"));
+                        continue;
+                    }
+                };
             let mut req = client.request(method.clone(), &url);
 
             if let Some(secret) = creds.primary_secret.as_deref() {
@@ -244,7 +241,7 @@ impl BalanceAdapter for CustomJsonPathAdapter {
             let resp = match req.send().await {
                 Ok(r) => r,
                 Err(e) => {
-                    last_err = mask_sensitive(&format!("{node_label}: {e}"), &secrets);
+                    errors.push(mask_sensitive(&format!("{node_label}: {e}"), &secrets));
                     continue;
                 }
             };
@@ -260,20 +257,20 @@ impl BalanceAdapter for CustomJsonPathAdapter {
                     429 => "请求过于频繁，稍后会自动重试 (HTTP 429)",
                     _ => "接口返回异常",
                 };
-                last_err = mask_sensitive(
+                errors.push(mask_sensitive(
                     &format!(
-                        "{hint} (HTTP {code}): {}",
+                        "{node_label}: {hint} (HTTP {code}): {}",
                         text.chars().take(120).collect::<String>()
                     ),
                     &secrets,
-                );
+                ));
                 continue;
             }
 
             let json_val: Value = match serde_json::from_str(&text) {
                 Ok(v) => v,
                 Err(e) => {
-                    last_err = format!("{node_label}: 响应不是有效 JSON ({e})");
+                    errors.push(format!("{node_label}: 响应不是有效 JSON ({e})"));
                     continue;
                 }
             };
@@ -285,21 +282,27 @@ impl BalanceAdapter for CustomJsonPathAdapter {
                 .flatten()
                 .or_else(|| path.query(&json_val).first());
 
-            let Some(node) = matched else {
-                last_err = format!("JSONPath `{jp_str}` 未匹配到任何字段");
+            let Some(matched_val) = matched else {
+                errors.push(format!("{node_label}: JSONPath `{jp_str}` 未匹配到任何字段"));
                 continue;
             };
 
-            let Some(balance) = parse_json_f64(node) else {
-                last_err = format!("JSONPath `{jp_str}` 匹配到的值不是数字: {node}");
+            let Some(balance) = parse_json_f64(matched_val) else {
+                errors.push(format!(
+                    "{node_label}: JSONPath `{jp_str}` 匹配到的值不是数字: {matched_val}"
+                ));
                 continue;
             };
+
+            record_preferred_node(&provider.id, &node.url);
 
             return Ok(FetchOutcome {
                 raw_balance: balance,
                 unit_override: None,
                 breakdown: json!({
                     "node": node_label,
+                    "node_url": node.url,
+                    "proxy_mode": node.proxy_mode,
                     "json_path": jp_str,
                     "matched_value": balance
                 }),
@@ -308,6 +311,6 @@ impl BalanceAdapter for CustomJsonPathAdapter {
             });
         }
 
-        Err(anyhow!("{last_err}"))
+        Err(anyhow!("{}", errors.join("；")))
     }
 }

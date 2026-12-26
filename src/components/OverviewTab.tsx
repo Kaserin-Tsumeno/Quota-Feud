@@ -161,12 +161,16 @@ export const OverviewTab: React.FC<Props> = ({
                           </span>
                         )}
                         {amt.value}
+                        {amt.unit && (
+                          <span className="text-xs font-normal text-fg-2 ml-1">{amt.unit}</span>
+                        )}
                       </div>
                     )}
                     <div
+                      title={sub.text}
                       className={cn(
-                        "text-xs truncate mt-1",
-                        sub.tone === "red" ? "text-danger" : "text-fg-3"
+                        "text-xs mt-1",
+                        sub.tone === "red" ? "text-danger line-clamp-2 break-words leading-snug" : "text-fg-3 truncate"
                       )}
                     >
                       {sub.text}

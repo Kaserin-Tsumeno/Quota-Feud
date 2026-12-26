@@ -477,10 +477,12 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
     };
   }, []);
 
-  const opacity = bundle?.settings.widget_opacity ?? 0.94;
+  const opacity = bundle?.settings.widget_opacity ?? 0.96;
   const bgStyle: React.CSSProperties = {
     backgroundColor: `rgba(18, 18, 21, ${opacity})`,
   };
+  /** 仅在浏览器预览时显示外部 CSS 阴影；桌面原生透明窗口 100% 撑满时加外部阴影会被裁成灰角 */
+  const frameShadow = isTauri ? "" : "shadow-float";
 
   if (!bundle) {
     return (
@@ -695,9 +697,10 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
 
     const amt = selectedProvider
       ? primaryAmount(selectedProvider, showRaw, lang)
-      : { symbol: "¥", value: formatMoney(summary.total_cny), empty: false };
+      : { symbol: "¥", value: formatMoney(summary.total_cny), unit: undefined, empty: false };
 
     const displayName = selectedProvider ? selectedProvider.name : t.allAssets;
+    const tightMiniNum = Boolean(amt.unit && (amt.value.length + amt.unit.length > 9));
 
     return wrapMenu(
         <div
@@ -712,23 +715,30 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
             cycleMiniProvider(e.deltaY > 0 ? 1 : -1);
           }}
           className={cn(
-            "relative h-full w-full rounded-2xl border border-line-2 shadow-float flex items-center gap-3 px-3.5 overflow-hidden cursor-move",
-            isPeekHidden && "ring-2 ring-amber/75"
+            "relative h-full w-full rounded-2xl border flex items-center gap-3 px-3.5 overflow-hidden cursor-move transition-colors",
+            frameShadow,
+            isPeekHidden ? "border-amber/60" : "border-line-2"
           )}
         >
           {peekHandleOverlay}
 
+          <div
+            className={cn(
+              "flex items-center gap-3 w-full min-w-0 transition-opacity duration-150",
+              isPeekHidden && "opacity-0"
+            )}
+          >
           <div className="flex flex-col items-center gap-1 shrink-0">
             {selectedProvider ? (
               <>
                 <SiteBadge
                   providerId={selectedProvider.id}
                   name={selectedProvider.name}
-                  size={42}
+                  size={44}
                   dim={gauge.broken}
                   alert={gauge.broken}
                 />
-                <FuelCells gauge={gauge} width={42} height={4} gap={2} />
+                <FuelCells gauge={gauge} width={44} height={4} gap={2} />
               </>
             ) : (
               <BrandMark size={44} lang={lang} />
@@ -741,16 +751,24 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
               type="button"
               onClick={toggleDisplayUnit}
               className={cn(
-                "num text-[24px] font-semibold leading-[1.15] text-left truncate max-w-full block mt-0.5 transition-opacity hover:opacity-85",
+                "num font-semibold leading-[1.15] text-left max-w-full inline-flex items-baseline flex-wrap gap-x-1 mt-0.5 transition-opacity hover:opacity-85",
+                tightMiniNum ? "text-[19px]" : "text-[23px]",
                 gauge.low ? "text-danger" : amt.empty ? "text-fg-3" : "text-fg"
               )}
             >
-              {amt.symbol && (
-                <span className={cn("text-[15px] mr-0.5", gauge.low ? "text-danger/70" : "text-fg-2")}>
-                  {amt.symbol}
+              <span>
+                {amt.symbol && (
+                  <span className={cn("text-[14px] mr-0.5", gauge.low ? "text-danger/70" : "text-fg-2")}>
+                    {amt.symbol}
+                  </span>
+                )}
+                {amt.value}
+              </span>
+              {amt.unit && (
+                <span className={cn("text-[11px] font-normal tracking-normal", gauge.low ? "text-danger/75" : "text-fg-2")}>
+                  {amt.unit}
                 </span>
               )}
-              {amt.value}
             </button>
             <div className="flex items-center gap-[3px] mt-1.5">
               {miniOptions.slice(0, 9).map((id, i) => (
@@ -763,6 +781,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
                 />
               ))}
             </div>
+          </div>
           </div>
         </div>
     );
@@ -780,11 +799,18 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
           className={cn(
-            "relative h-full w-full rounded-2xl border border-line-2 shadow-float flex items-center overflow-hidden text-fg",
-            isPeekHidden && "ring-2 ring-amber/75"
+            "relative h-full w-full rounded-2xl border flex items-center overflow-hidden text-fg transition-colors",
+            frameShadow,
+            isPeekHidden ? "border-amber/60" : "border-line-2"
           )}
         >
           {peekHandleOverlay}
+          <div
+            className={cn(
+              "flex items-center w-full h-full min-w-0 transition-opacity duration-150",
+              isPeekHidden && "opacity-0"
+            )}
+          >
           <div className="px-3.5 py-2 border-r border-line shrink-0 cursor-move">
             <div className="text-2xs text-fg-3">{t.allAssets}</div>
             <div className="num text-[18px] font-semibold leading-tight mt-0.5">
@@ -819,6 +845,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
                     >
                       {a.symbol}
                       {a.value}
+                      {a.unit && <span className="text-[10px] font-normal text-fg-2 ml-0.5">{a.unit}</span>}
                     </div>
                   </div>
                 </button>
@@ -836,6 +863,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
               <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin text-amber")} />
             </button>
             {renderMoreButton()}
+          </div>
           </div>
         </div>
     );
@@ -857,12 +885,19 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
         className={cn(
-          "relative h-full w-full rounded-2xl border border-line-2 shadow-float flex flex-col overflow-hidden text-fg",
-          isPeekHidden && "ring-2 ring-amber/75"
+          "relative h-full w-full rounded-2xl border flex flex-col overflow-hidden text-fg transition-colors",
+          frameShadow,
+          isPeekHidden ? "border-amber/60" : "border-line-2"
         )}
       >
         {peekHandleOverlay}
 
+        <div
+          className={cn(
+            "flex flex-col flex-1 min-h-0 transition-opacity duration-150",
+            isPeekHidden && "opacity-0"
+          )}
+        >
         {/* 顶部总资产（整块可拖拽） */}
         <div
           onMouseDown={handleDragStart}
@@ -949,6 +984,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
                     >
                       {a.symbol}
                       {a.value}
+                      {a.unit && <span className="text-[11px] font-normal text-fg-2 ml-0.5">{a.unit}</span>}
                     </button>
                   </div>
                 </div>
@@ -973,6 +1009,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
             </button>
             {renderMoreButton()}
           </div>
+        </div>
         </div>
 
         {manualProvider && (
