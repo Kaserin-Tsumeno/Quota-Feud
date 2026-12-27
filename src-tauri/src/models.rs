@@ -196,6 +196,7 @@ pub struct AppSettings {
     pub widget_compact: bool,
     pub mini_provider_id: String, // "all" or specific provider id
     pub widget_display_unit: String, // "cny" | "raw"
+    pub widget_number_format: String, // "wan" | "k" | "full"
     pub edge_snap: bool,
     pub edge_auto_hide: bool,
     pub autostart: bool,

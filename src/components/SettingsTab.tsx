@@ -175,6 +175,18 @@ export const SettingsTab: React.FC<Props> = ({
                 ]}
               />
             </SettingRow>
+            <SettingRow title={t.numberFormatLabel} desc={t.numberFormatDesc}>
+              <Select
+                className="w-48"
+                value={settings.widget_number_format || "wan"}
+                onChange={(v) => patch({ widget_number_format: v }, true)}
+                options={[
+                  { value: "wan", label: t.numFmtWan },
+                  { value: "k", label: t.numFmtK },
+                  { value: "full", label: t.numFmtFull },
+                ]}
+              />
+            </SettingRow>
             <SettingRow
               title={t.opacityLabel}
               desc={<span className="num">{Math.round(opacityDraft * 100)}%</span>}

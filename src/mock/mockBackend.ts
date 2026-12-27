@@ -39,6 +39,7 @@ let settings: AppSettings = {
   widget_compact: false,
   mini_provider_id: "p-star",
   widget_display_unit: "cny",
+  widget_number_format: "wan",
   edge_snap: true,
   edge_auto_hide: true,
   autostart: true,

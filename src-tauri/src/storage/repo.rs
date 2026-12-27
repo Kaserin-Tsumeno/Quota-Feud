@@ -655,6 +655,7 @@ impl Database {
             widget_compact: self.get_setting("widget_compact", "false") == "true",
             mini_provider_id: self.get_setting("mini_provider_id", "all"),
             widget_display_unit: self.get_setting("widget_display_unit", "cny"),
+            widget_number_format: self.get_setting("widget_number_format", "wan"),
             edge_snap: self.get_setting("edge_snap", "true") == "true",
             edge_auto_hide: self.get_setting("edge_auto_hide", "true") == "true",
             autostart: self.get_setting("autostart", "false") == "true",

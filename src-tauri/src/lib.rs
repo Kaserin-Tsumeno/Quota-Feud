@@ -22,16 +22,20 @@ use crate::models::{
 use crate::storage::db::Database;
 use serde::Deserialize;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
-use tokio::time::{sleep, Duration};
+use tokio::time::{sleep, Duration, Instant};
 
 pub struct AppState {
     pub db: Database,
     pub widget_peek_hidden: AtomicBool,
+    pub widget_anim_gen: AtomicU64,
+    pub widget_dock_edge: Mutex<Option<String>>,
+    pub widget_hover_suspended: AtomicBool,
 }
 
 const EMBEDDED_AGENT_GUIDE_ZH: &str = include_str!("../../docs/agent/AGENT_GUIDE.zh-CN.md");
@@ -225,6 +229,7 @@ pub struct SettingsPatch {
     pub widget_compact: Option<bool>,
     pub mini_provider_id: Option<String>,
     pub widget_display_unit: Option<String>,
+    pub widget_number_format: Option<String>,
     pub edge_snap: Option<bool>,
     pub edge_auto_hide: Option<bool>,
     pub autostart: Option<bool>,
@@ -291,6 +296,17 @@ fn update_settings(
         state
             .db
             .set_setting("widget_display_unit", normalized)
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(v) = patch.widget_number_format {
+        let normalized = match v.as_str() {
+            "k" => "k",
+            "full" => "full",
+            _ => "wan",
+        };
+        state
+            .db
+            .set_setting("widget_number_format", normalized)
             .map_err(|e| e.to_string())?;
     }
     if let Some(v) = patch.edge_snap {
@@ -375,6 +391,11 @@ fn export_ledger(
 
 #[tauri::command]
 fn open_dashboard(app: AppHandle, tab: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        // 打开完整面板时在 macOS 程序坞展示图标，方便 Cmd+Tab 切换
+        let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    }
     if let Some(w) = app.get_webview_window("dashboard") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -398,6 +419,33 @@ fn show_widget_context_menu(
     let s = state.db.get_app_settings();
     let en = s.language == "en";
     let show_raw = s.widget_display_unit == "raw";
+
+    // 最顶上放最高频操作：立即刷新 / 打开完整面板 / 隐藏浮窗
+    let refresh = MenuItem::with_id(
+        &app,
+        "w_refresh",
+        if en { "Refresh Now" } else { "立即刷新" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let open_dash = MenuItem::with_id(
+        &app,
+        "w_dashboard",
+        if en { "Open Dashboard" } else { "打开完整面板" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let hide = MenuItem::with_id(
+        &app,
+        "w_hide",
+        if en { "Hide Widget" } else { "隐藏浮窗" },
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let sep0 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
 
     let mode_dock = CheckMenuItem::with_id(
         &app,
@@ -432,6 +480,33 @@ fn show_widget_context_menu(
     };
     let toggle_unit = MenuItem::with_id(&app, "w_toggle_unit", unit_label, true, None::<&str>)
         .map_err(|e| e.to_string())?;
+
+    let fmt_label = match s.widget_number_format.as_str() {
+        "k" => {
+            if en {
+                "Number Format: K (Switch to Full)"
+            } else {
+                "数字格式：K 缩写（点击切完整）"
+            }
+        }
+        "full" => {
+            if en {
+                "Number Format: Full (Switch to Wan)"
+            } else {
+                "数字格式：完整数字（点击切万）"
+            }
+        }
+        _ => {
+            if en {
+                "Number Format: Wan (Switch to K)"
+            } else {
+                "数字格式：万缩写（点击切 K）"
+            }
+        }
+    };
+    let cycle_num_fmt = MenuItem::with_id(&app, "w_cycle_num_fmt", fmt_label, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+
     let toggle_pin = CheckMenuItem::with_id(
         &app,
         "w_toggle_pin",
@@ -484,38 +559,17 @@ fn show_widget_context_menu(
         None::<&str>,
     )
     .map_err(|e| e.to_string())?;
-    let sep3 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
-
-    let refresh = MenuItem::with_id(
-        &app,
-        "w_refresh",
-        if en { "Refresh Now" } else { "立即刷新" },
-        true,
-        None::<&str>,
-    )
-    .map_err(|e| e.to_string())?;
-    let open_dash = MenuItem::with_id(
-        &app,
-        "w_dashboard",
-        if en { "Open Dashboard" } else { "打开完整面板" },
-        true,
-        None::<&str>,
-    )
-    .map_err(|e| e.to_string())?;
-    let hide = MenuItem::with_id(
-        &app,
-        "w_hide",
-        if en { "Hide Widget" } else { "隐藏浮窗" },
-        true,
-        None::<&str>,
-    )
-    .map_err(|e| e.to_string())?;
 
     let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![
+        &refresh,
+        &open_dash,
+        &hide,
+        &sep0,
         &mode_dock,
         &mode_mini,
         &sep1,
         &toggle_unit,
+        &cycle_num_fmt,
         &toggle_pin,
         &toggle_autohide,
         &sep2,
@@ -526,15 +580,89 @@ fn show_widget_context_menu(
     if dock_edge.as_deref().map(|s| !s.is_empty()).unwrap_or(false) {
         items.push(&undock);
     }
-    items.extend_from_slice(&[&sep3, &refresh, &open_dash, &hide]);
 
     let menu = Menu::with_items(&app, &items).map_err(|e| e.to_string())?;
     win.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
+fn cancel_widget_animation(state: State<'_, AppState>) {
+    state.widget_anim_gen.fetch_add(1, Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn animate_widget_position(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    target_x: i32,
+    target_y: i32,
+    duration_ms: Option<u64>,
+) -> Result<(), String> {
+    let win = app
+        .get_webview_window("widget")
+        .ok_or_else(|| "widget window not found".to_string())?;
+    let my_gen = state.widget_anim_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let start = win.outer_position().map_err(|e| e.to_string())?;
+    let dx = target_x - start.x;
+    let dy = target_y - start.y;
+    let dur = duration_ms.unwrap_or(220).clamp(0, 600);
+
+    if dur == 0 || (dx.abs() <= 2 && dy.abs() <= 2) {
+        let _ = win.set_position(PhysicalPosition::new(target_x, target_y));
+        return Ok(());
+    }
+
+    let start_time = Instant::now();
+    let total = Duration::from_millis(dur);
+    let mut last_x = start.x;
+    let mut last_y = start.y;
+
+    loop {
+        if state.widget_anim_gen.load(Ordering::Relaxed) != my_gen {
+            return Ok(());
+        }
+        let elapsed = start_time.elapsed();
+        let t = (elapsed.as_secs_f64() / total.as_secs_f64()).clamp(0.0, 1.0);
+        // easeOutQuart：起步干脆、落点丝滑减速（还原宣传片里的磁吸滑轨手感）
+        let eased = 1.0 - (1.0 - t).powi(4);
+        let cx = start.x + (dx as f64 * eased).round() as i32;
+        let cy = start.y + (dy as f64 * eased).round() as i32;
+        if cx != last_x || cy != last_y {
+            let _ = win.set_position(PhysicalPosition::new(cx, cy));
+            last_x = cx;
+            last_y = cy;
+        }
+        if t >= 1.0 {
+            break;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+
+    if state.widget_anim_gen.load(Ordering::Relaxed) == my_gen
+        && (last_x != target_x || last_y != target_y)
+    {
+        let _ = win.set_position(PhysicalPosition::new(target_x, target_y));
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn set_widget_peek_state(state: State<'_, AppState>, hidden: bool) {
     state.widget_peek_hidden.store(hidden, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn set_widget_edge_state(
+    state: State<'_, AppState>,
+    dock_edge: Option<String>,
+    suspended: bool,
+) {
+    if let Ok(mut guard) = state.widget_dock_edge.lock() {
+        *guard = dock_edge.filter(|s| !s.is_empty());
+    }
+    state
+        .widget_hover_suspended
+        .store(suspended, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -807,6 +935,9 @@ pub fn run() {
         .manage(AppState {
             db: db.clone(),
             widget_peek_hidden: AtomicBool::new(false),
+            widget_anim_gen: AtomicU64::new(0),
+            widget_dock_edge: Mutex::new(None),
+            widget_hover_suspended: AtomicBool::new(false),
         })
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
@@ -817,6 +948,12 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
 
+            #[cfg(target_os = "macos")]
+            {
+                // 启动时仅展示桌面浮窗与菜单栏图标，不在 macOS 程序坞显示 Dock 图标
+                let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+
             // Configure floating widget window (pure per-pixel transparency for crisp rounded corners)
             if let Some(widget) = app.get_webview_window("widget") {
                 let settings = db.get_app_settings();
@@ -826,15 +963,112 @@ pub fn run() {
             // Intercept dashboard close so it hides to tray instead of exiting the widget
             if let Some(dash) = app.get_webview_window("dashboard") {
                 let dash_clone = dash.clone();
+                let close_handle = handle.clone();
                 dash.on_window_event(move |ev| {
                     if let WindowEvent::CloseRequested { api, .. } = ev {
                         api.prevent_close();
                         let _ = dash_clone.hide();
+                        #[cfg(target_os = "macos")]
+                        {
+                            // 关闭完整面板后恢复为纯浮窗/菜单栏应用，从程序坞隐藏图标，同时保活浮窗可见
+                            let widget_was_visible = close_handle
+                                .get_webview_window("widget")
+                                .and_then(|w| w.is_visible().ok())
+                                .unwrap_or(false);
+                            let _ = close_handle
+                                .set_activation_policy(tauri::ActivationPolicy::Accessory);
+                            if widget_was_visible {
+                                if let Some(w) = close_handle.get_webview_window("widget") {
+                                    let _ = w.show();
+                                }
+                            }
+                        }
                     }
                 });
             }
 
             setup_tray(&handle, db.clone())?;
+
+            // 跨平台全局光标边缘监听：解决 macOS 非聚焦窗口不接收 mouseenter/mouseleave 的原生限制
+            // （同时提升 Windows 下其他全屏/置顶程序获焦时的边缘呼出可靠性；无需任何辅助功能权限）
+            let hover_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let mut outside_since: Option<Instant> = None;
+                let mut last_reveal_emit: Option<Instant> = None;
+                let mut last_hide_emit: Option<Instant> = None;
+                loop {
+                    sleep(Duration::from_millis(60)).await;
+                    let state = hover_handle.state::<AppState>();
+                    let docked = state
+                        .widget_dock_edge
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.clone());
+                    let Some(_edge) = docked else {
+                        outside_since = None;
+                        continue;
+                    };
+                    if state.widget_hover_suspended.load(Ordering::Relaxed) {
+                        outside_since = None;
+                        continue;
+                    }
+                    let settings = state.db.get_app_settings();
+                    if !settings.edge_auto_hide {
+                        outside_since = None;
+                        continue;
+                    }
+                    let Some(widget) = hover_handle.get_webview_window("widget") else {
+                        continue;
+                    };
+                    if !widget.is_visible().unwrap_or(false) {
+                        outside_since = None;
+                        continue;
+                    }
+                    let (Ok(cursor), Ok(pos), Ok(size)) = (
+                        hover_handle.cursor_position(),
+                        widget.outer_position(),
+                        widget.outer_size(),
+                    ) else {
+                        continue;
+                    };
+
+                    // 给贴边拉手与窗口外缘留 10px 物理像素容差，鼠标顶到屏幕边线即可稳稳命中
+                    let pad = 10.0;
+                    let inside = cursor.x >= (pos.x as f64 - pad)
+                        && cursor.x <= (pos.x as f64 + size.width as f64 + pad)
+                        && cursor.y >= (pos.y as f64 - pad)
+                        && cursor.y <= (pos.y as f64 + size.height as f64 + pad);
+
+                    let is_peek = state.widget_peek_hidden.load(Ordering::Relaxed);
+                    let now = Instant::now();
+                    if is_peek {
+                        outside_since = None;
+                        if inside {
+                            let ok_to_emit = last_reveal_emit
+                                .map(|t| now.duration_since(t) > Duration::from_millis(320))
+                                .unwrap_or(true);
+                            if ok_to_emit {
+                                last_reveal_emit = Some(now);
+                                let _ = widget.emit("edge-hover-reveal", ());
+                            }
+                        }
+                    } else if inside {
+                        outside_since = None;
+                    } else {
+                        let start = *outside_since.get_or_insert(now);
+                        if now.duration_since(start) >= Duration::from_millis(380) {
+                            let ok_to_emit = last_hide_emit
+                                .map(|t| now.duration_since(t) > Duration::from_millis(450))
+                                .unwrap_or(true);
+                            if ok_to_emit {
+                                last_hide_emit = Some(now);
+                                outside_since = None;
+                                let _ = widget.emit("edge-hover-hide", ());
+                            }
+                        }
+                    }
+                }
+            });
 
             // Background polling + live FX rate refresh loop
             let bg_db = db.clone();
@@ -895,7 +1129,10 @@ pub fn run() {
             open_dashboard,
             toggle_widget_visibility,
             set_widget_peek_state,
+            set_widget_edge_state,
             show_widget_context_menu,
+            animate_widget_position,
+            cancel_widget_animation,
             read_agent_guide,
             export_providers_template,
             get_provider_favicon,

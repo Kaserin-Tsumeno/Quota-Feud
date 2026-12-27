@@ -105,6 +105,7 @@ export interface AppSettings {
   widget_compact: boolean;
   mini_provider_id: string;
   widget_display_unit: "cny" | "raw" | string;
+  widget_number_format?: "wan" | "k" | "full" | string;
   edge_snap: boolean;
   edge_auto_hide: boolean;
   autostart: boolean;

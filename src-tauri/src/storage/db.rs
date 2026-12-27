@@ -177,6 +177,7 @@ impl Database {
                 ("widget_compact", "false"),
                 ("mini_provider_id", "all"),
                 ("widget_display_unit", "cny"),
+                ("widget_number_format", "wan"),
                 ("edge_snap", "true"),
                 ("edge_auto_hide", "true"),
                 ("autostart", "false"),

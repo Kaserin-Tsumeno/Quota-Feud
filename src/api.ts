@@ -61,8 +61,13 @@ export const api = {
   toggleWidgetVisibility: () => invoke<boolean>("toggle_widget_visibility"),
   setWidgetPeekState: (hidden: boolean) =>
     invoke<void>("set_widget_peek_state", { hidden }),
+  setWidgetEdgeState: (dockEdge: string | null, suspended: boolean) =>
+    invoke<void>("set_widget_edge_state", { dockEdge, suspended }),
   showWidgetContextMenu: (dockEdge: string | null) =>
     invoke<void>("show_widget_context_menu", { dockEdge }),
+  animateWidgetPosition: (targetX: number, targetY: number, durationMs = 220) =>
+    invoke<void>("animate_widget_position", { targetX, targetY, durationMs }),
+  cancelWidgetAnimation: () => invoke<void>("cancel_widget_animation"),
   readAgentGuide: (lang?: string) =>
     invoke<string>("read_agent_guide", { lang: lang ?? "zh" }),
   exportProvidersTemplate: () => invoke<string>("export_providers_template"),
